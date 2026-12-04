@@ -2372,18 +2372,20 @@ def daily_scheduler():
 
             if now.weekday() != 6 and now.hour == 7 and now.minute >= 30:
                 if get_meta("daily_sent") != today_iso:
+                    log.info("Отправка утреннего расписания в %s", now.strftime("%Y-%m-%d %H:%M:%S"))
                     send_schedule_to_groups()
                     set_meta("daily_sent", today_iso)
 
             if now.hour in (12, 18) and now.minute < 30:
                 slot = f"{today_iso}_{now.hour}"
                 if get_meta("ann_notified_slot") != slot:
+                    log.info("Отправка плановых объявлений в %s", now.strftime("%Y-%m-%d %H:%M:%S"))
                     notify_due_announcements()
                     set_meta("ann_notified_slot", slot)
         except Exception as e:
             log.error("Ошибка в планировщике: %s", e, exc_info=True)
             notify_admins(f"⚠️ Ошибка daily_scheduler: {type(e).__name__}: {e}", key="scheduler_err")
-        time.sleep(1800)
+        time.sleep(60)
 
 
 # --- ОБРАБОТЧИКИ БОТА ---
