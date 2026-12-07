@@ -2474,6 +2474,565 @@ def on_text(message):
         log.error("Ошибка обработки кнопки: %s", e, exc_info=True)
 
 
+# --- ИНТЕГРАЦИЯ С МОБИЛЬНЫМ ВИДЖЕТОМ / PWA (ДВУСТОРОННЯЯ СИНХРОНИЗАЦИЯ) ---
+WIDGET_TOKEN = (os.environ.get("WIDGET_TOKEN") or "").strip() or hashlib.sha256(
+    b"widget-sync|" + TOKEN.encode()
+).hexdigest()[:32]
+
+WEEKDAY_BELL_SLOTS = [
+    (1, "1 пара", (8, 30), (10, 10), (9, 15), (9, 25)),
+    (2, "2 пара", (10, 20), (12, 0), (11, 5), (11, 15)),
+    (3, "3 пара", (12, 40), (14, 30), (13, 25), (13, 45)),
+    (4, "4 пара", (14, 40), (16, 20), (15, 25), (15, 35)),
+    (5, "5 пара", (16, 30), (18, 10), (17, 15), (17, 25)),
+    (6, "6 пара", (18, 20), (20, 0), (19, 5), (19, 15)),
+]
+
+SATURDAY_BELL_SLOTS = [
+    (1, "1 пара", (8, 30), (10, 10), (9, 15), (9, 25)),
+    (2, "2 пара", (10, 20), (12, 0), (11, 5), (11, 15)),
+    (3, "3 пара", (12, 20), (14, 0), (13, 5), (13, 15)),
+    (4, "4 пара", (14, 10), (15, 50), (14, 55), (15, 5)),
+    (5, "5 пара", (16, 0), (17, 40), (16, 45), (16, 55)),
+]
+
+
+def _hm_to_min(hm):
+    return hm[0] * 60 + hm[1]
+
+
+def _fmt_min(mins):
+    return f"{mins // 60:02d}:{mins % 60:02d}"
+
+
+def _extract_pair_num(lesson_str):
+    m = re.match(r"^\s*(\d+)\s*пара", lesson_str, flags=re.IGNORECASE)
+    if m:
+        return int(m.group(1))
+    m2 = re.match(r"^\s*(\d+)\s*урок", lesson_str, flags=re.IGNORECASE)
+    if m2:
+        return int(m2.group(1))
+    return None
+
+
+def _extract_time_range(lesson_str):
+    m = re.search(r"\((\d{1,2})[.:](\d{2})\s*[-–]\s*(\d{1,2})[.:](\d{2})\)", lesson_str)
+    if not m:
+        return None
+    start_m = int(m.group(1)) * 60 + int(m.group(2))
+    end_m = int(m.group(3)) * 60 + int(m.group(4))
+    return start_m, end_m
+
+
+def _get_day_slots_with_lessons(target_date):
+    wd = target_date.weekday()
+    if wd == 6:
+        return []
+    bell_table = SATURDAY_BELL_SLOTS if wd == 5 else WEEKDAY_BELL_SLOTS
+    bell_by_num = {num: (lbl, st, en, br_s, br_e) for num, lbl, st, en, br_s, br_e in bell_table}
+
+    lessons = get_day_schedule_for_date(target_date)
+    parsed = []
+    for idx, raw in enumerate(lessons):
+        p_num = _extract_pair_num(raw)
+        explicit_range = _extract_time_range(raw)
+        if p_num in bell_by_num:
+            lbl, st, en, br_s, br_e = bell_by_num[p_num]
+            start_m = _hm_to_min(st)
+            end_m = _hm_to_min(en)
+            break_start_m = _hm_to_min(br_s)
+            break_end_m = _hm_to_min(br_e)
+        elif explicit_range:
+            start_m, end_m = explicit_range
+            lbl = raw.split(":")[0].strip() if ":" in raw else f"Позиция {idx + 1}"
+            break_start_m = None
+            break_end_m = None
+        else:
+            start_m = 8 * 60 + 30 + idx * 100
+            end_m = start_m + 45
+            lbl = raw.split(":")[0].strip() if ":" in raw else f"Позиция {idx + 1}"
+            break_start_m = None
+            break_end_m = None
+
+        subj = parse_subject(raw) or raw.strip()
+        parsed.append({
+            "index": idx,
+            "raw": raw,
+            "label": lbl,
+            "subject": subj,
+            "start_m": start_m,
+            "end_m": end_m,
+            "break_start_m": break_start_m,
+            "break_end_m": break_end_m,
+        })
+    parsed.sort(key=lambda x: x["start_m"])
+    return parsed
+
+
+def _find_next_school_day(start_after_date, max_days=14):
+    for offset in range(1, max_days + 1):
+        cand = start_after_date + timedelta(days=offset)
+        slots = _get_day_slots_with_lessons(cand)
+        if slots:
+            return cand, slots
+    return None, []
+
+
+def build_widget_payload(now=None):
+    if now is None:
+        now = get_now()
+    today = now.date()
+    now_m = now.hour * 60 + now.minute
+    wd = today.weekday()
+
+    lunch_start_m = 12 * 60
+    lunch_end_m = (12 * 60 + 20) if wd == 5 else (12 * 60 + 40)
+
+    today_slots = _get_day_slots_with_lessons(today)
+    day_name = DAYS_ORDER[wd]
+
+    status = "Пары окончены"
+    current = "Окно / Перемена"
+    next_str = "Далее: пар больше нет"
+    schedule_lines = []
+    active_date = today
+    active_day_name = day_name
+    is_next_day = False
+
+    if today_slots:
+        active_slot = None
+        in_break_label = None
+
+        for s in today_slots:
+            if s["start_m"] <= now_m <= s["end_m"]:
+                if (
+                    s["break_start_m"] is not None
+                    and s["break_end_m"] is not None
+                    and s["break_start_m"] <= now_m < s["break_end_m"]
+                ):
+                    in_break_label = f"Перемена ({s['label']}) • до {_fmt_min(s['break_end_m'])}"
+                active_slot = s
+                break
+
+        upcoming_slots = [s for s in today_slots if s["start_m"] > now_m]
+        next_slot = upcoming_slots[0] if upcoming_slots else None
+
+        if active_slot and in_break_label:
+            status = in_break_label
+            current = "Окно / Перемена"
+            if next_slot:
+                next_str = f"Далее: {next_slot['subject']} в {_fmt_min(next_slot['start_m'])}"
+            else:
+                next_str = f"Далее: {active_slot['subject']} до {_fmt_min(active_slot['end_m'])}"
+            schedule_lines = [
+                f"{_fmt_min(s['start_m'])} — {s['subject']} ({s['label']})"
+                for s in upcoming_slots
+            ]
+        elif active_slot:
+            status = f"Идёт {active_slot['label']} • до {_fmt_min(active_slot['end_m'])}"
+            current = f"{active_slot['subject']} ({active_slot['label']})"
+            if next_slot:
+                next_str = f"Далее: {next_slot['subject']} в {_fmt_min(next_slot['start_m'])}"
+            else:
+                next_str = "Далее: пар больше нет"
+            schedule_lines = [
+                f"{_fmt_min(s['start_m'])} — {s['subject']} ({s['label']})"
+                for s in upcoming_slots
+            ]
+        elif lunch_start_m <= now_m < lunch_end_m:
+            status = f"Обед • до {_fmt_min(lunch_end_m)}"
+            current = "Окно / Перемена"
+            if next_slot:
+                next_str = f"Далее: {next_slot['subject']} в {_fmt_min(next_slot['start_m'])}"
+            schedule_lines = [
+                f"{_fmt_min(s['start_m'])} — {s['subject']} ({s['label']})"
+                for s in upcoming_slots
+            ]
+        elif upcoming_slots:
+            status = f"Перемена • до {_fmt_min(next_slot['start_m'])}"
+            current = "Окно / Перемена"
+            next_str = f"Далее: {next_slot['subject']} в {_fmt_min(next_slot['start_m'])}"
+            schedule_lines = [
+                f"{_fmt_min(s['start_m'])} — {s['subject']} ({s['label']})"
+                for s in upcoming_slots
+            ]
+        else:
+            is_next_day = True
+    else:
+        is_next_day = True
+
+    if is_next_day:
+        status = "Пары окончены"
+        current = "Окно / Перемена"
+        nxt_date, nxt_slots = _find_next_school_day(today)
+        if nxt_date and nxt_slots:
+            active_date = nxt_date
+            active_day_name = DAYS_ORDER[nxt_date.weekday()]
+            first_s = nxt_slots[0]
+            rel = "завтра" if nxt_date == today + timedelta(days=1) else f"{active_day_name}, {nxt_date.strftime('%d.%m')}"
+            next_str = f"Далее ({rel}): {first_s['subject']} в {_fmt_min(first_s['start_m'])}"
+            schedule_lines = [
+                f"{_fmt_min(s['start_m'])} — {s['subject']} ({s['label']})"
+                for s in nxt_slots
+            ]
+        else:
+            next_str = "Далее: пар больше нет"
+            schedule_lines = []
+
+    slots_for_ui = [
+        {
+            "index": s["index"],
+            "raw": s["raw"],
+            "label": s["label"],
+            "subject": s["subject"],
+            "start": _fmt_min(s["start_m"]),
+            "end": _fmt_min(s["end_m"]),
+        }
+        for s in (_get_day_slots_with_lessons(active_date))
+    ]
+
+    return {
+        "status": status,
+        "current": current,
+        "next": next_str,
+        "schedule_list": "\n".join(schedule_lines) if schedule_lines else "Пар нет",
+        "meta": {
+            "timezone": "Europe/Minsk",
+            "now": now.strftime("%Y-%m-%d %H:%M"),
+            "date": active_date.isoformat(),
+            "day": active_day_name,
+            "week_type": get_week_type(active_date),
+            "is_next_day": is_next_day,
+            "lessons": slots_for_ui,
+        },
+    }
+
+
+def _authorized_widget_write():
+    user_id, _, _ = get_request_user()
+    if user_id in ADMINS:
+        return True
+    token = (
+        request.headers.get("X-Widget-Token")
+        or request.args.get("token")
+        or (request.get_json(silent=True) or {}).get("token")
+        or ""
+    ).strip()
+    return bool(token) and hmac.compare_digest(token, WIDGET_TOKEN)
+
+
+@app.route("/widget", methods=["GET"])
+def widget_json():
+    payload = build_widget_payload()
+    return app.response_class(
+        response=json.dumps(payload, ensure_ascii=False),
+        status=200,
+        mimetype="application/json; charset=utf-8",
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
+
+
+@app.route("/widget/update", methods=["POST"])
+def widget_update():
+    if not _authorized_widget_write():
+        return jsonify({"status": "error", "message": "Неверный токен доступа"}), 403
+
+    data = request.get_json(silent=True) or {}
+    action = (data.get("action") or "").strip()
+    now = get_now()
+
+    target_date_str = data.get("date")
+    if target_date_str:
+        try:
+            target_date = date.fromisoformat(str(target_date_str))
+        except ValueError:
+            return jsonify({"status": "error", "message": "Неверная дата"}), 400
+    else:
+        target_date = date.fromisoformat(build_widget_payload(now)["meta"]["date"])
+
+    day_name = DAYS_ORDER[target_date.weekday()]
+    week_type = get_week_type(target_date)
+
+    if action == "replace_lesson":
+        idx = data.get("index")
+        new_subject = (data.get("subject") or "").strip()
+        if not isinstance(idx, int) or not new_subject:
+            return jsonify({"status": "error", "message": "Укажите индекс пары и новый предмет"}), 400
+        with db_lock:
+            lessons = list(SCHEDULE.get(day_name, [[], []])[week_type])
+            if idx < 0 or idx >= len(lessons):
+                return jsonify({"status": "error", "message": "Пара не найдена"}), 404
+            raw = lessons[idx]
+            if ":" in raw:
+                prefix = raw.split(":", 1)[0].strip()
+                lessons[idx] = f"{prefix}: {new_subject}"
+            else:
+                lessons[idx] = new_subject
+            SCHEDULE[day_name][week_type] = lessons
+            with get_db() as conn:
+                conn.execute(
+                    "INSERT OR REPLACE INTO schedule_overrides (day, week_type, lessons) VALUES (?, ?, ?)",
+                    (day_name, week_type, json.dumps(lessons, ensure_ascii=False)),
+                )
+        return jsonify({"status": "success", "widget": build_widget_payload()})
+
+    if action == "cancel_lesson":
+        idx = data.get("index")
+        if not isinstance(idx, int):
+            return jsonify({"status": "error", "message": "Укажите индекс пары"}), 400
+        with db_lock:
+            lessons = list(SCHEDULE.get(day_name, [[], []])[week_type])
+            if idx < 0 or idx >= len(lessons):
+                return jsonify({"status": "error", "message": "Пара не найдена"}), 404
+            lessons.pop(idx)
+            SCHEDULE[day_name][week_type] = lessons
+            with get_db() as conn:
+                conn.execute(
+                    "INSERT OR REPLACE INTO schedule_overrides (day, week_type, lessons) VALUES (?, ?, ?)",
+                    (day_name, week_type, json.dumps(lessons, ensure_ascii=False)),
+                )
+        return jsonify({"status": "success", "widget": build_widget_payload()})
+
+    if action == "add_lesson":
+        label = (data.get("label") or "1 пара").strip()
+        time_rng = (data.get("time") or "08.30-10.10").strip()
+        subj = (data.get("subject") or "").strip()
+        if not subj:
+            return jsonify({"status": "error", "message": "Укажите предмет"}), 400
+        entry = f"{label} ({time_rng}): {subj}" if time_rng else f"{label}: {subj}"
+        with db_lock:
+            lessons = list(SCHEDULE.get(day_name, [[], []])[week_type])
+            lessons.append(entry)
+            SCHEDULE[day_name][week_type] = lessons
+            with get_db() as conn:
+                conn.execute(
+                    "INSERT OR REPLACE INTO schedule_overrides (day, week_type, lessons) VALUES (?, ?, ?)",
+                    (day_name, week_type, json.dumps(lessons, ensure_ascii=False)),
+                )
+        return jsonify({"status": "success", "widget": build_widget_payload()})
+
+    if action == "add_homework":
+        subj = (data.get("subject") or "").strip()
+        task = (data.get("task") or "").strip()
+        if not subj or not task:
+            return jsonify({"status": "error", "message": "Заполните предмет и задание"}), 400
+        with db_lock, get_db() as conn:
+            conn.execute(
+                "INSERT INTO homework (date_key, subject, task, author) VALUES (?, ?, ?, ?)",
+                (target_date.isoformat(), subj, task, "Виджет"),
+            )
+        return jsonify({"status": "success", "widget": build_widget_payload()})
+
+    if action == "add_announcement":
+        text = (data.get("text") or "").strip()
+        if not text:
+            return jsonify({"status": "error", "message": "Введите текст объявления"}), 400
+        created = now.strftime("%d.%m.%Y %H:%M")
+        with db_lock, get_db() as conn:
+            conn.execute(
+                "INSERT INTO announcements (text, author, created_at, date_key, notified) VALUES (?, ?, ?, ?, 0)",
+                (text, "Виджет", created, target_date.isoformat()),
+            )
+        return jsonify({"status": "success", "widget": build_widget_payload()})
+
+    return jsonify({"status": "error", "message": "Неизвестное действие"}), 400
+
+
+WIDGET_PWA_HTML = r"""<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0A0807" />
+  <title>ЭЗС 12-26 • Виджет</title>
+  <style>
+    :root {
+      --bg: #0A0807;
+      --card: rgba(34, 25, 20, 0.85);
+      --border: rgba(233, 201, 164, 0.22);
+      --text: #FFF6EC;
+      --muted: #B7A593;
+      --accent: #E0A06A;
+      --accent-2: #A8683A;
+      --danger: #e06c6c;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top left, rgba(199,123,67,0.22), transparent 55%), var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      padding: 16px 14px 48px;
+      max-width: 480px;
+      margin-inline: auto;
+    }
+    .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; }
+    .title { font-size: 18px; font-weight: 800; }
+    .sub { font-size: 12px; color: var(--muted); }
+    .btn {
+      border: 0; border-radius: 12px; padding: 9px 13px; font: inherit; font-size: 13px; font-weight: 700;
+      color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); cursor: pointer;
+    }
+    .btn-ghost {
+      background: rgba(255,255,255,0.07); color: var(--text); border: 1px solid var(--border);
+    }
+    .btn-danger {
+      background: rgba(160, 45, 45, 0.35); color: #ffb3b3; border: 1px solid rgba(224,108,108,0.35);
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 20px;
+      padding: 16px; margin-bottom: 12px;
+    }
+    .status-pill {
+      display: inline-block; font-size: 12px; font-weight: 700; color: #F3C48F;
+      background: rgba(224,160,106,0.14); border: 1px solid rgba(224,160,106,0.35);
+      padding: 5px 10px; border-radius: 999px; margin-bottom: 10px;
+    }
+    .current { font-size: 20px; font-weight: 800; margin-bottom: 6px; }
+    .next { font-size: 13.5px; color: var(--muted); margin-bottom: 12px; }
+    .list-box {
+      white-space: pre-line; font-size: 13.5px; line-height: 1.5; color: #EFE3D3;
+      background: rgba(0,0,0,0.28); padding: 12px; border-radius: 14px;
+    }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+    .row:last-child { border-bottom: 0; }
+    .row-info { min-width: 0; flex: 1; }
+    .row-t { font-size: 12px; color: var(--accent); font-weight: 700; }
+    .row-s { font-size: 14px; font-weight: 700; }
+    .row-act { display: flex; gap: 6px; }
+    .inp {
+      width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border);
+      background: rgba(0,0,0,0.35); color: var(--text); font: inherit; font-size: 14px; margin-bottom: 8px;
+    }
+    .msg { font-size: 12.5px; color: #F3C48F; min-height: 18px; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <div class="title">🤎 ЭЗС 12-26 • Виджет</div>
+      <div id="meta-line" class="sub">Загрузка...</div>
+    </div>
+    <div style="display:flex;gap:6px">
+      <button class="btn btn-ghost" onclick="loadWidget()">Обновить</button>
+      <a class="btn" href="/webapp" style="text-decoration:none">App</a>
+    </div>
+  </div>
+
+  <div class="card">
+    <div id="w-status" class="status-pill">—</div>
+    <div id="w-current" class="current">—</div>
+    <div id="w-next" class="next">—</div>
+    <div id="w-list" class="list-box">—</div>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:800;margin-bottom:8px">Быстрое редактирование дня</div>
+    <div id="lessons-editor"></div>
+    <div style="margin-top:10px">
+      <input id="add-label" class="inp" placeholder="Метка, например: 3 пара" />
+      <input id="add-time" class="inp" placeholder="Время, например: 12.40-14.30" />
+      <input id="add-subj" class="inp" placeholder="Новый предмет" />
+      <button class="btn" style="width:100%" onclick="addLesson()">+ Добавить пару в этот день</button>
+    </div>
+    <div id="sync-msg" class="msg"></div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const token = params.get('token') || localStorage.getItem('widget_token') || '';
+    if (params.get('token')) localStorage.setItem('widget_token', params.get('token'));
+
+    let currentMeta = null;
+
+    function setMsg(t) {
+      document.getElementById('sync-msg').textContent = t || '';
+    }
+
+    async function loadWidget() {
+      const r = await fetch('/widget', { cache: 'no-store' });
+      const d = await r.json();
+      currentMeta = d.meta;
+      document.getElementById('w-status').textContent = d.status;
+      document.getElementById('w-current').textContent = d.current;
+      document.getElementById('w-next').textContent = d.next;
+      document.getElementById('w-list').textContent = d.schedule_list;
+      document.getElementById('meta-line').textContent = `${d.meta.day} (${d.meta.date}) • ${d.meta.now}`;
+      renderEditor(d.meta.lessons || []);
+    }
+
+    function renderEditor(lessons) {
+      const box = document.getElementById('lessons-editor');
+      if (!lessons.length) {
+        box.innerHTML = '<div class="sub">Пар на выбранный день нет</div>';
+        return;
+      }
+      box.innerHTML = lessons.map((l, i) => `
+        <div class="row">
+          <div class="row-info">
+            <div class="row-t">${l.label} • ${l.start}–${l.end}</div>
+            <div class="row-s">${l.subject}</div>
+          </div>
+          <div class="row-act">
+            <button class="btn btn-ghost" onclick="replaceLesson(${i}, '${String(l.subject).replace(/'/g, "\\'")}')">Замена</button>
+            <button class="btn btn-danger" onclick="cancelLesson(${i})">✕</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function sendAction(payload) {
+      setMsg('Синхронизация с ботом...');
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers['X-Widget-Token'] = token;
+      const r = await fetch('/widget/update', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ ...payload, date: currentMeta?.date })
+      });
+      const res = await r.json();
+      if (res.status === 'success') {
+        setMsg('Сохранено и синхронизировано с ботом ✓');
+        await loadWidget();
+      } else {
+        setMsg('Ошибка: ' + (res.message || r.status));
+      }
+    }
+
+    function replaceLesson(index, oldSubj) {
+      const subj = prompt('Новый предмет вместо "' + oldSubj + '":', oldSubj);
+      if (subj && subj.trim()) sendAction({ action: 'replace_lesson', index, subject: subj.trim() });
+    }
+
+    function cancelLesson(index) {
+      if (confirm('Удалить/отменить эту пару?')) sendAction({ action: 'cancel_lesson', index });
+    }
+
+    function addLesson() {
+      const label = document.getElementById('add-label').value.trim() || '1 пара';
+      const time = document.getElementById('add-time').value.trim() || '08.30-10.10';
+      const subject = document.getElementById('add-subj').value.trim();
+      if (!subject) return setMsg('Введите название предмета');
+      document.getElementById('add-subj').value = '';
+      sendAction({ action: 'add_lesson', label, time, subject });
+    }
+
+    loadWidget();
+    setInterval(loadWidget, 30000);
+  </script>
+</body>
+</html>
+"""
+
+
+@app.route("/app")
+def widget_pwa_page():
+    return WIDGET_PWA_HTML, 200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-cache, no-store, must-revalidate",
+    }
+
+
 def run_flask():
     port = int(os.environ.get("PORT", 10000))
     log.info("Запуск Flask-сервера на порту %s...", port)
@@ -2515,3 +3074,5 @@ def start_background_workers():
 if __name__ == "__main__":
     start_background_workers()
     run_polling_loop()
+```[cite: 8]
+
