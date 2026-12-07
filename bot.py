@@ -3074,5 +3074,4 @@ def start_background_workers():
 if __name__ == "__main__":
     start_background_workers()
     run_polling_loop()
-```[cite: 8]
 
