@@ -34,17 +34,15 @@ try:
 except ValueError:
     raise RuntimeError("Переменная ADMINS должна содержать ID через запятую")
 
-CLASS_CHAT_ID = int(os.environ["CLASS_CHAT_ID"]) if os.environ.get("CLASS_CHAT_ID") else None
-
 BY_TZ = ZoneInfo("Europe/Minsk")
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_FILE = os.environ.get("DB_PATH", os.path.join(BASE_DIR, "bot_webapp_data.db"))
 MINIAPP_SHORT_NAME = "ezs"
-AUTH_MAX_AGE = 6 * 3600         # срок действия initData, секунд
-ADMIN_LINK_TTL = 3600           # срок действия личной админ-ссылки, секунд
-ALERT_COOLDOWN = 600            # одинаковое уведомление не чаще раза в 10 минут, секунд
-SATURDAY_SWITCH_HOUR = 14       # с субботы после этого часа текущей становится следующая неделя
-SUBJECT_HORIZON_DAYS = 56       # на сколько дней вперёд ищем пары по предметам
+AUTH_MAX_AGE = 6 * 3600
+ADMIN_LINK_TTL = 3600
+ALERT_COOLDOWN = 600
+SATURDAY_SWITCH_HOUR = 14
+SUBJECT_HORIZON_DAYS = 56
 
 _LOG_FMT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 
@@ -195,31 +193,11 @@ def get_request_user():
     uid = verify_admin_token(request.headers.get("X-Auth-Token", ""))
     if uid is not None:
         return uid, "Админ", ""
-    return None, None, None
-
-
-_member_cache = {}
-
-
-def is_class_member(user_id):
-    if CLASS_CHAT_ID is None or user_id in ADMINS:
-        return True
-    cached = _member_cache.get(user_id)
-    if cached and time.time() - cached[1] < 600:
-        return cached[0]
-    try:
-        status = bot.get_chat_member(CLASS_CHAT_ID, user_id).status
-        ok = status in ("member", "administrator", "creator")
-    except Exception:
-        ok = False
-    if len(_member_cache) > 5000:
-        _member_cache.clear()
-    _member_cache[user_id] = (ok, time.time())
-    return ok
+    return None, "Студент", ""
 
 
 def safe_author(first_name, last_name):
-    name = f"{first_name} {last_name}".strip()
+    name = f"{first_name or ''} {last_name or ''}".strip()
     name = "".join(ch for ch in name if ch.isprintable())
     return name[:64] or "Студент"
 
@@ -1249,7 +1227,7 @@ HTML_TEMPLATE = r"""
                 .then(data => {
                     if (data.status === 'error') {
                         document.getElementById('schedule-container').innerHTML =
-                            `<div class="toast-empty">${esc(data.message || 'Нет доступа')}</div>`;
+                            `<div class="toast-empty">${esc(data.message || 'Ошибка загрузки')}</div>`;
                         return;
                     }
                     const first = appData === null;
@@ -1258,6 +1236,10 @@ HTML_TEMPLATE = r"""
                         document.getElementById('admin-badge').classList.remove('hidden');
                         document.getElementById('btn-del-hw').classList.remove('hidden');
                         document.getElementById('news-admin-btn').classList.remove('hidden');
+                    } else {
+                        document.getElementById('admin-badge').classList.add('hidden');
+                        document.getElementById('btn-del-hw').classList.add('hidden');
+                        document.getElementById('news-admin-btn').classList.add('hidden');
                     }
                     renderGreeting();
                     renderCountdown();
@@ -1346,6 +1328,7 @@ HTML_TEMPLATE = r"""
         function closeDayHwModal() { closeSheet('day-sheet'); }
 
         function openEditModal(dayName) {
+            if (!appData || !appData.is_admin) return;
             editingDay = dayName;
             const schedule = activeWeekType === 'current' ? appData.current_week : appData.next_week;
             const dayObj = schedule.find(d => d.day === dayName);
@@ -2050,14 +2033,12 @@ CANONICAL_SUBJECTS = [
 ]
 
 SUBJECT_ALIASES = {
-    # Химия
     "химия": "Химия",
     "хим": "Химия",
     "хим.": "Химия",
     "химичка": "Химия",
     "химии": "Химия",
     "по химии": "Химия",
-    # Математика
     "математика": "Математика",
     "матем": "Математика",
     "матем.": "Математика",
@@ -2066,7 +2047,6 @@ SUBJECT_ALIASES = {
     "матеша": "Математика",
     "алгебра": "Математика",
     "геометрия": "Математика",
-    # Бел. яз.
     "бел. яз.": "Бел. яз.",
     "бел. яз": "Бел. яз.",
     "бел яз.": "Бел. яз.",
@@ -2076,14 +2056,12 @@ SUBJECT_ALIASES = {
     "белорусский язык": "Бел. яз.",
     "бел мова": "Бел. яз.",
     "беларуская мова": "Бел. яз.",
-    # Биология
     "биология": "Биология",
     "био": "Биология",
     "био.": "Биология",
     "биол": "Биология",
     "биол.": "Биология",
     "биологичка": "Биология",
-    # Рус. лит.
     "рус. лит.": "Рус. лит.",
     "рус. лит": "Рус. лит.",
     "рус лит.": "Рус. лит.",
@@ -2091,20 +2069,17 @@ SUBJECT_ALIASES = {
     "руслит": "Рус. лит.",
     "русская литература": "Рус. лит.",
     "рус литра": "Рус. лит.",
-    # Физика
     "физика": "Физика",
     "физ": "Физика",
     "физ.": "Физика",
     "физик": "Физика",
     "физичка": "Физика",
-    # МП
     "мп": "МП",
     "медподготовка": "МП",
     "мед подготовка": "МП",
     "мед. подготовка": "МП",
     "медицинская подготовка": "МП",
     "медицина": "МП",
-    # Бел. лит.
     "бел. лит.": "Бел. лит.",
     "бел. лит": "Бел. лит.",
     "бел лит.": "Бел. лит.",
@@ -2113,39 +2088,33 @@ SUBJECT_ALIASES = {
     "белорусская литература": "Бел. лит.",
     "беларуская литаратура": "Бел. лит.",
     "бел литра": "Бел. лит.",
-    # География
     "география": "География",
     "гео": "География",
     "гео.": "География",
     "геогр": "География",
     "геогр.": "География",
     "географичка": "География",
-    # Информ.
     "информ.": "Информ.",
     "информ": "Информ.",
     "информатика": "Информ.",
     "инфа": "Информ.",
     "инф": "Информ.",
     "инф.": "Информ.",
-    # Физра
     "физра": "Физра",
     "физ-ра": "Физра",
     "физ ра": "Физра",
     "физ. культура": "Физра",
     "физкультура": "Физра",
     "физическая культура": "Физра",
-    # Инфочас
     "инфочас": "Инфочас",
     "инфо час": "Инфочас",
     "инф. час": "Инфочас",
     "инф час": "Инфочас",
     "информационный час": "Инфочас",
-    # ДП
     "дп": "ДП",
     "допризывная": "ДП",
     "допризывная подготовка": "ДП",
     "дп подготовка": "ДП",
-    # История Беларуси
     "история беларуси": "История Беларуси",
     "история": "История Беларуси",
     "ист. бел.": "История Беларуси",
@@ -2155,7 +2124,6 @@ SUBJECT_ALIASES = {
     "истбел": "История Беларуси",
     "история рб": "История Беларуси",
     "ист": "История Беларуси",
-    # Воспит. час / Воспитательный час
     "воспит. час": "Воспит. час",
     "воспит час": "Воспит. час",
     "воспит.": "Воспит. час",
@@ -2177,7 +2145,6 @@ _NORMALIZED_ALIASES = {_clean_alias_key(k): v for k, v in SUBJECT_ALIASES.items(
 
 
 def normalize_subject(raw_text: str):
-    """Возвращает каноничное название предмета или None, если ввод не распознан."""
     cleaned = _clean_alias_key(raw_text)
     if not cleaned:
         return None
@@ -2191,7 +2158,6 @@ def normalize_subject(raw_text: str):
 
 
 def _normalize_lesson_line(lesson_str: str):
-    """Проверяет и нормализует строку занятия вида 'Метка (время): Предмет'."""
     if not isinstance(lesson_str, str) or len(lesson_str) > 200:
         return None
     if ":" in lesson_str:
@@ -2350,9 +2316,7 @@ def get_day_schedule_for_date(target_date):
 @app.route("/api/data", methods=["GET"])
 def get_api_data():
     user_id, _, _ = get_request_user()
-    if user_id is None:
-        return jsonify({"status": "error", "message": "Нет доступа"}), 403
-    is_admin = user_id in ADMINS
+    is_admin = bool(user_id is not None and user_id in ADMINS)
 
     now = get_now()
     today = now.date()
@@ -2418,11 +2382,7 @@ def update_schedule():
 
 @app.route("/api/homework", methods=["POST"])
 def add_homework():
-    user_id, first_name, last_name = get_request_user()
-    if user_id is None or not is_class_member(user_id):
-        return jsonify({"status": "error", "message": "Нет доступа"}), 403
-    if rate_limited(f"hw:{user_id}", 10, 600):
-        return jsonify({"status": "error", "message": "Слишком часто"}), 429
+    _, first_name, last_name = get_request_user()
 
     data = json_body()
     parsed_date = date_field(data, "date_key")
@@ -2693,13 +2653,10 @@ def daily_scheduler():
 # --- ОБРАБОТЧИКИ БОТА ---
 @bot.message_handler(commands=["start", "menu"])
 def cmd_start(message):
-    if message.from_user and rate_limited(f"tg:{message.from_user.id}", 5, 10):
-        return
     if message.chat.type == "private":
         send_safe(message.chat.id, "Привет! Используйте кнопки ниже:", get_private_keyboard())
         return
-    if message.from_user and message.from_user.id in ADMINS:
-        register_chat(message.chat.id, message.chat.title)
+    register_chat(message.chat.id, message.chat.title)
     send_safe(message.chat.id, "Привет! Кнопки ниже:", get_group_keyboard())
     send_safe(message.chat.id, "Мини-приложение группы:", get_group_inline())
 
@@ -2711,21 +2668,13 @@ def on_my_chat_member(update):
         return
     status = update.new_chat_member.status
     if status in ("member", "administrator"):
-        if update.from_user and update.from_user.id in ADMINS:
-            register_chat(chat.id, chat.title)
-        else:
-            try:
-                bot.leave_chat(chat.id)
-            except Exception as e:
-                log.warning("leave_chat %s: %s", chat.id, e)
+        register_chat(chat.id, chat.title)
     elif status in ("left", "kicked"):
         unregister_chat(chat.id)
 
 
 @bot.message_handler(commands=["sendtoday"])
 def cmd_sendtoday(message):
-    if message.from_user and rate_limited(f"tg:{message.from_user.id}", 5, 10):
-        return
     if message.from_user.id not in ADMINS:
         send_safe(message.chat.id, "У вас нет прав администратора.")
         return
@@ -2735,8 +2684,6 @@ def cmd_sendtoday(message):
 
 @bot.message_handler(commands=["admin"])
 def cmd_admin(message):
-    if message.from_user and rate_limited(f"tg:{message.from_user.id}", 5, 10):
-        return
     if message.chat.type != "private":
         send_safe(message.chat.id, "Команда /admin работает только в личке с ботом.")
         return
@@ -2756,8 +2703,6 @@ def cmd_admin(message):
 
 @bot.message_handler(commands=["myid"])
 def cmd_myid(message):
-    if message.from_user and rate_limited(f"tg:{message.from_user.id}", 5, 10):
-        return
     uid = message.from_user.id
     status = "да" if uid in ADMINS else "нет"
     send_safe(message.chat.id, f"Ваш ID: <code>{uid}</code>\nАдмин: {status}")
@@ -2765,8 +2710,6 @@ def cmd_myid(message):
 
 @bot.message_handler(commands=["week"])
 def cmd_week(message):
-    if message.from_user and rate_limited(f"tg:{message.from_user.id}", 5, 10):
-        return
     send_safe(message.chat.id, format_week(), keyboard_for(message))
 
 
@@ -2777,12 +2720,7 @@ def on_text(message):
 
     if action is None:
         if message.chat.type == "private" and text in ("меню", "приложение"):
-            if message.from_user and rate_limited(f"tg:{message.from_user.id}", 5, 10):
-                return
             send_safe(message.chat.id, "Используйте кнопки меню ниже:", get_private_keyboard())
-        return
-
-    if message.from_user and rate_limited(f"tg:{message.from_user.id}", 5, 10):
         return
 
     try:
@@ -3399,7 +3337,6 @@ def run_polling_loop():
             bot.infinity_polling(
                 timeout=30,
                 long_polling_timeout=25,
-                allowed_updates=telebot.util.update_types,
             )
         except Exception as e:
             log.error("Ошибка infinity_polling: %s", e, exc_info=True)
