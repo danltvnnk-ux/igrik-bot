@@ -15,9 +15,10 @@ from urllib.parse import parse_qsl
 from zoneinfo import ZoneInfo
 
 import telebot
-from flask import Flask, jsonify, request
+from flask import Flask, Response, jsonify, request
 from telebot import types
 from werkzeug.exceptions import HTTPException
+from widget_renderer import render_widget_png
 
 # --- НАСТРОЙКИ И ОКРУЖЕНИЕ ---
 TOKEN = (os.environ.get("BOT_TOKEN") or "").strip()
@@ -2732,6 +2733,18 @@ def widget_json():
     )
 
 
+@app.route("/widget.png", methods=["GET"])
+def widget_png():
+    payload = build_widget_payload()
+    png_bytes = render_widget_png(payload)
+    return Response(
+        png_bytes,
+        status=200,
+        mimetype="image/png",
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
+
+
 @app.route("/widget/update", methods=["POST"])
 def widget_update():
     if not _authorized_widget_write():
@@ -3074,4 +3087,3 @@ def start_background_workers():
 if __name__ == "__main__":
     start_background_workers()
     run_polling_loop()
-
