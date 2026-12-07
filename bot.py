@@ -25,7 +25,7 @@ TOKEN = (os.environ.get("BOT_TOKEN") or "").strip()
 if not TOKEN:
     raise RuntimeError("Не задана переменная окружения BOT_TOKEN")
 
-_admins_raw = os.environ.get("ADMINS", "6969053096,5956780231,7000120396")
+_admins_raw = os.environ.get("ADMINS", "")
 try:
     ADMINS = [int(x.strip()) for x in _admins_raw.split(",") if x.strip()]
 except ValueError:
@@ -888,7 +888,7 @@ HTML_TEMPLATE = r"""
                     <input id="custom-label" type="text" placeholder="Название, например: 8 урок" class="input input-sm">
                     <input id="custom-time" type="text" placeholder="Время, например: 15.25-16.10" class="input input-sm">
                 </div>
-                <input id="new-subject" list="subject-options" type="text" placeholder="Предмет" class="input input-sm">
+                <input id="new-subject" list="subject-options" type="text" placeholder="Предмет (например: матем, медподготовка)" class="input input-sm">
                 <datalist id="subject-options"></datalist>
                 <button type="button" class="btn btn-block btn-sm" onclick="confirmAddLesson()">Добавить в расписание</button>
             </div>
@@ -1797,82 +1797,82 @@ SCHEDULE = {
     "Понедельник": [
         [
             "1 пара (08.30-10.10): Химия",
-            "2 пара (10.20-12.00): Матем",
-            "3 пара (12.40-14.20): Бел. яз",
+            "2 пара (10.20-12.00): Математика",
+            "3 пара (12.40-14.20): Бел. яз.",
             "7 урок (14.30-15.15): Воспит. час",
         ],
         [
             "1 пара (08.30-10.10): Химия",
-            "2 пара (10.20-12.00): Матем",
-            "3 пара (12.40-14.20): Бел. яз",
+            "2 пара (10.20-12.00): Математика",
+            "3 пара (12.40-14.20): Бел. яз.",
             "7 урок (14.30-15.15): Воспит. час",
         ],
     ],
     "Вторник": [
         [
             "1 пара (08.30-10.10): Биология",
-            "2 пара (10.20-12.00): Рус. лит",
+            "2 пара (10.20-12.00): Рус. лит.",
             "3 пара (12.40-14.20): Физика",
             "4 пара (14.30-16.10): МП",
         ],
         [
             "1 пара (08.30-10.10): Биология",
-            "2 пара (10.20-12.00): Рус. лит",
+            "2 пара (10.20-12.00): Рус. лит.",
             "3 пара (12.40-14.20): Физика",
             "4 пара (14.30-16.10): МП",
         ],
     ],
     "Среда": [
         [
-            "1 пара (08.30-10.10): Матем",
-            "2 пара (10.20-12.00): Бел. лит",
+            "1 пара (08.30-10.10): Математика",
+            "2 пара (10.20-12.00): Бел. лит.",
             "3 пара (12.40-14.20): География",
         ],
         [
-            "1 пара (08.30-10.10): Матем",
-            "2 пара (10.20-12.00): Бел. лит",
+            "1 пара (08.30-10.10): Математика",
+            "2 пара (10.20-12.00): Бел. лит.",
             "3 пара (12.40-14.20): География",
-            "4 пара (14.30-16.10): Информ",
+            "4 пара (14.30-16.10): Информ.",
         ],
     ],
     "Четверг": [
         [
-            "1 пара (08.30-10.10): Матем",
+            "1 пара (08.30-10.10): Математика",
             "2 пара (10.20-12.00): Биология",
-            "3 пара (12.40-14.20): Физ-ра",
-            "7 урок (14.30-15.15): Инф. час",
+            "3 пара (12.40-14.20): Физра",
+            "7 урок (14.30-15.15): Инфочас",
             "8,9 урок (15.25-17.05): ДП",
         ],
         [
             "1 пара (08.30-10.10): Физика",
-            "2 пара (10.20-12.00): Ист. бел",
-            "3 пара (12.40-14.20): Физ-ра",
-            "7 урок (14.30-15.15): Инф. час",
+            "2 пара (10.20-12.00): История Беларуси",
+            "3 пара (12.40-14.20): Физра",
+            "7 урок (14.30-15.15): Инфочас",
             "8,9 урок (15.25-17.05): ДП",
         ],
     ],
     "Пятница": [
         [
-            "1 пара (08.30-10.10): Рус. яз",
-            "2 пара (10.20-12.00): Матем",
-            "3 пара (12.40-14.20): Информ",
+            "1 пара (08.30-10.10): Рус. яз.",
+            "2 пара (10.20-12.00): Математика",
+            "3 пара (12.40-14.20): Информ.",
         ],
         [
-            "1 пара (08.30-10.10): Рус. яз",
-            "2 пара (10.20-12.00): Матем",
-            "3 пара (12.40-14.20): Информ",
+            "1 пара (08.30-10.10): Рус. яз.",
+            "2 пара (10.20-12.00): Математика",
+            "3 пара (12.40-14.20): Информ.",
         ],
     ],
     "Суббота": [
         [
-            "1 пара (08.30-10.10): Ист. бел",
+            "1 пара (08.30-10.10): История Беларуси",
             "2 пара (10.20-12.00): Химия",
             "3 пара (12.20-14.00): География",
         ],
         [
-            "1 пара (08.30-10.10): Ист. бел",
+            "1 пара (08.30-10.10): История Беларуси",
             "2 пара (10.20-12.00): Химия",
-            "3 пара (12.20-14.00): Физ-ра",
+            "3 пара (12.20-14.00): Физра",
         ],
     ],
     "Воскресенье": [[], []],
@@ -1887,6 +1887,180 @@ DAYS_ORDER = [
     "Суббота",
     "Воскресенье",
 ]
+
+# --- КАНОНИЧНЫЕ ПРЕДМЕТЫ И СИНОНИМЫ ---
+CANONICAL_SUBJECTS = [
+    "Химия",
+    "Математика",
+    "Бел. яз.",
+    "Биология",
+    "Рус. лит.",
+    "Физика",
+    "МП",
+    "Бел. лит.",
+    "География",
+    "Информ.",
+    "Физра",
+    "Инфочас",
+    "ДП",
+    "История Беларуси",
+    "Воспит. час",
+    "Воспитательный час",
+]
+
+SUBJECT_ALIASES = {
+    # Химия
+    "химия": "Химия",
+    "хим": "Химия",
+    "хим.": "Химия",
+    "химичка": "Химия",
+    "химии": "Химия",
+    "по химии": "Химия",
+    # Математика
+    "математика": "Математика",
+    "матем": "Математика",
+    "матем.": "Математика",
+    "мат": "Математика",
+    "мат.": "Математика",
+    "матеша": "Математика",
+    "алгебра": "Математика",
+    "геометрия": "Математика",
+    # Бел. яз.
+    "бел. яз.": "Бел. яз.",
+    "бел. яз": "Бел. яз.",
+    "бел яз.": "Бел. яз.",
+    "бел яз": "Бел. яз.",
+    "беляз": "Бел. яз.",
+    "белорусский": "Бел. яз.",
+    "белорусский язык": "Бел. яз.",
+    "бел мова": "Бел. яз.",
+    "беларуская мова": "Бел. яз.",
+    # Биология
+    "биология": "Биология",
+    "био": "Биология",
+    "био.": "Биология",
+    "биол": "Биология",
+    "биол.": "Биология",
+    "биологичка": "Биология",
+    # Рус. лит.
+    "рус. лит.": "Рус. лит.",
+    "рус. лит": "Рус. лит.",
+    "рус лит.": "Рус. лит.",
+    "рус лит": "Рус. лит.",
+    "руслит": "Рус. лит.",
+    "русская литература": "Рус. лит.",
+    "рус литра": "Рус. лит.",
+    # МП
+    "мп": "МП",
+    "медподготовка": "МП",
+    "мед подготовка": "МП",
+    "мед. подготовка": "МП",
+    "медицинская подготовка": "МП",
+    "медицина": "МП",
+    # Бел. лит.
+    "бел. лит.": "Бел. лит.",
+    "бел. лит": "Бел. лит.",
+    "бел лит.": "Бел. лит.",
+    "бел лит": "Бел. лит.",
+    "беллит": "Бел. лит.",
+    "белорусская литература": "Бел. лит.",
+    "беларуская литаратура": "Бел. лит.",
+    "бел литра": "Бел. лит.",
+    # География
+    "география": "География",
+    "гео": "География",
+    "гео.": "География",
+    "геогр": "География",
+    "геогр.": "География",
+    "географичка": "География",
+    # Информ.
+    "информ.": "Информ.",
+    "информ": "Информ.",
+    "информатика": "Информ.",
+    "инфа": "Информ.",
+    "инф": "Информ.",
+    "инф.": "Информ.",
+    # Физра
+    "физра": "Физра",
+    "физ-ра": "Физра",
+    "физ ра": "Физра",
+    "физ. культура": "Физра",
+    "физкультура": "Физра",
+    "физическая культура": "Физра",
+    # Инфочас
+    "инфочас": "Инфочас",
+    "инфо час": "Инфочас",
+    "инф. час": "Инфочас",
+    "инф час": "Инфочас",
+    "информационный час": "Инфочас",
+    # ДП
+    "дп": "ДП",
+    "допризывная": "ДП",
+    "допризывная подготовка": "ДП",
+    "дп подготовка": "ДП",
+    # История Беларуси
+    "история беларуси": "История Беларуси",
+    "история": "История Беларуси",
+    "ист. бел.": "История Беларуси",
+    "ист. бел": "История Беларуси",
+    "ист бел.": "История Беларуси",
+    "ист бел": "История Беларуси",
+    "истбел": "История Беларуси",
+    "история рб": "История Беларуси",
+    "ист": "История Беларуси",
+    # Воспит. час / Воспитательный час
+    "воспит. час": "Воспит. час",
+    "воспит час": "Воспит. час",
+    "воспит.": "Воспит. час",
+    "воспитательный час": "Воспитательный час",
+    "классный час": "Воспит. час",
+}
+
+# Физика остаётся отдельной от физкультуры
+SUBJECT_ALIASES["физика"] = "Физика"
+SUBJECT_ALIASES["физ"] = "Физика"
+SUBJECT_ALIASES["физ."] = "Физика"
+SUBJECT_ALIASES["физик"] = "Физика"
+SUBJECT_ALIASES["физичка"] = "Физика"
+
+
+def _clean_alias_key(text: str) -> str:
+    s = (text or "").strip().lower().replace("ё", "е")
+    s = re.sub(r"\s+", " ", s)
+    return s
+
+
+_NORMALIZED_ALIASES = {_clean_alias_key(k): v for k, v in SUBJECT_ALIASES.items()}
+
+
+def normalize_subject(raw_text: str):
+    """Возвращает каноничное название предмета или None, если ввод не распознан."""
+    cleaned = _clean_alias_key(raw_text)
+    if not cleaned:
+        return None
+    if cleaned in _NORMALIZED_ALIASES:
+        return _NORMALIZED_ALIASES[cleaned]
+    no_dots = re.sub(r"\.+", " ", cleaned)
+    no_dots = re.sub(r"\s+", " ", no_dots).strip()
+    if no_dots in _NORMALIZED_ALIASES:
+        return _NORMALIZED_ALIASES[no_dots]
+    return None
+
+
+def _normalize_lesson_line(lesson_str: str):
+    """Проверяет и нормализует строку занятия вида 'Метка (время): Предмет'."""
+    if not isinstance(lesson_str, str) or len(lesson_str) > 200:
+        return None
+    if ":" in lesson_str:
+        prefix, subj_raw = lesson_str.split(":", 1)
+        norm_subj = normalize_subject(subj_raw)
+        if not norm_subj:
+            return None
+        return f"{prefix.strip()}: {norm_subj}"
+    norm_subj = normalize_subject(lesson_str)
+    if not norm_subj:
+        return None
+    return norm_subj
 
 
 # --- ДАННЫЕ ---
@@ -1983,7 +2157,7 @@ def parse_subject(lesson):
 
 
 def get_subjects():
-    names = set()
+    names = set(CANONICAL_SUBJECTS)
     with db_lock:
         for weeks in SCHEDULE.values():
             for lessons in weeks:
@@ -2079,19 +2253,25 @@ def update_schedule():
         return jsonify({"status": "error", "message": "Неверный день"}), 400
     if not isinstance(week_type, int) or isinstance(week_type, bool) or week_type not in (0, 1):
         return jsonify({"status": "error", "message": "Неверный тип недели"}), 400
-    if (
-        not isinstance(lessons, list)
-        or len(lessons) > 50
-        or not all(isinstance(x, str) and len(x) <= 200 for x in lessons)
-    ):
+    if not isinstance(lessons, list) or len(lessons) > 50:
         return jsonify({"status": "error", "message": "Неверные данные"}), 400
 
+    normalized_lessons = []
+    for item in lessons:
+        norm = _normalize_lesson_line(item)
+        if norm is None:
+            return jsonify({
+                "status": "error",
+                "message": f"Недопустимое или нераспознанное название предмета: {item}",
+            }), 400
+        normalized_lessons.append(norm)
+
     with db_lock:
-        SCHEDULE[day][week_type] = lessons
+        SCHEDULE[day][week_type] = normalized_lessons
         with get_db() as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO schedule_overrides (day, week_type, lessons) VALUES (?, ?, ?)",
-                (day, week_type, json.dumps(lessons, ensure_ascii=False)),
+                (day, week_type, json.dumps(normalized_lessons, ensure_ascii=False)),
             )
     return jsonify({"status": "success"})
 
@@ -2116,7 +2296,7 @@ def add_homework():
     if parsed_date < get_now().date():
         return jsonify({"status": "error", "message": "Нельзя записать ДЗ на прошедший день"}), 400
 
-    subject = (data.get("subject") or "").strip()
+    subject = normalize_subject(data.get("subject") or "") or (data.get("subject") or "").strip()
     task = (data.get("task") or "").strip()
 
     if not subject or not task:
@@ -2341,7 +2521,6 @@ def send_announcement_to_groups(text, date_key):
 
 
 def notify_due_announcements():
-    """Рассылка объявлений за день до даты или в день даты."""
     now = get_now()
     tomorrow_iso = (now.date() + timedelta(days=1)).isoformat()
     with db_lock, get_db() as conn:
@@ -2475,7 +2654,7 @@ def on_text(message):
         log.error("Ошибка обработки кнопки: %s", e, exc_info=True)
 
 
-# --- ИНТЕГРАЦИЯ С МОБИЛЬНЫМ ВИДЖЕТОМ / PWA (ДВУСТОРОННЯЯ СИНХРОНИЗАЦИЯ) ---
+# --- ИНТЕГРАЦИЯ С МОБИЛЬНЫМ ВИДЖЕТОМ / PWA ---
 WIDGET_TOKEN = (os.environ.get("WIDGET_TOKEN") or "").strip() or hashlib.sha256(
     b"widget-sync|" + TOKEN.encode()
 ).hexdigest()[:32]
@@ -2768,9 +2947,12 @@ def widget_update():
 
     if action == "replace_lesson":
         idx = data.get("index")
-        new_subject = (data.get("subject") or "").strip()
-        if not isinstance(idx, int) or not new_subject:
-            return jsonify({"status": "error", "message": "Укажите индекс пары и новый предмет"}), 400
+        norm_subj = normalize_subject(data.get("subject") or "")
+        if not isinstance(idx, int) or not norm_subj:
+            return jsonify({
+                "status": "error",
+                "message": "Укажите индекс пары и допустимое название предмета",
+            }), 400
         with db_lock:
             lessons = list(SCHEDULE.get(day_name, [[], []])[week_type])
             if idx < 0 or idx >= len(lessons):
@@ -2778,9 +2960,9 @@ def widget_update():
             raw = lessons[idx]
             if ":" in raw:
                 prefix = raw.split(":", 1)[0].strip()
-                lessons[idx] = f"{prefix}: {new_subject}"
+                lessons[idx] = f"{prefix}: {norm_subj}"
             else:
-                lessons[idx] = new_subject
+                lessons[idx] = norm_subj
             SCHEDULE[day_name][week_type] = lessons
             with get_db() as conn:
                 conn.execute(
@@ -2809,10 +2991,13 @@ def widget_update():
     if action == "add_lesson":
         label = (data.get("label") or "1 пара").strip()
         time_rng = (data.get("time") or "08.30-10.10").strip()
-        subj = (data.get("subject") or "").strip()
-        if not subj:
-            return jsonify({"status": "error", "message": "Укажите предмет"}), 400
-        entry = f"{label} ({time_rng}): {subj}" if time_rng else f"{label}: {subj}"
+        norm_subj = normalize_subject(data.get("subject") or "")
+        if not norm_subj:
+            return jsonify({
+                "status": "error",
+                "message": "Укажите допустимое название предмета",
+            }), 400
+        entry = f"{label} ({time_rng}): {norm_subj}" if time_rng else f"{label}: {norm_subj}"
         with db_lock:
             lessons = list(SCHEDULE.get(day_name, [[], []])[week_type])
             lessons.append(entry)
@@ -2825,7 +3010,7 @@ def widget_update():
         return jsonify({"status": "success", "widget": build_widget_payload()})
 
     if action == "add_homework":
-        subj = (data.get("subject") or "").strip()
+        subj = normalize_subject(data.get("subject") or "") or (data.get("subject") or "").strip()
         task = (data.get("task") or "").strip()
         if not subj or not task:
             return jsonify({"status": "error", "message": "Заполните предмет и задание"}), 400
@@ -2945,7 +3130,7 @@ WIDGET_PWA_HTML = r"""<!DOCTYPE html>
     <div style="margin-top:10px">
       <input id="add-label" class="inp" placeholder="Метка, например: 3 пара" />
       <input id="add-time" class="inp" placeholder="Время, например: 12.40-14.30" />
-      <input id="add-subj" class="inp" placeholder="Новый предмет" />
+      <input id="add-subj" class="inp" placeholder="Предмет (например: матем, медподготовка)" />
       <button class="btn" style="width:100%" onclick="addLesson()">+ Добавить пару в этот день</button>
     </div>
     <div id="sync-msg" class="msg"></div>
