@@ -8,6 +8,7 @@ import re
 import sqlite3
 import threading
 import time
+from collections import defaultdict, deque
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from threading import Lock
@@ -17,7 +18,9 @@ from zoneinfo import ZoneInfo
 import telebot
 from flask import Flask, Response, jsonify, request
 from telebot import types
+from telebot.apihelper import ApiTelegramException
 from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
 from widget_renderer import render_widget_png
 
 # --- НАСТРОЙКИ И ОКРУЖЕНИЕ ---
@@ -31,23 +34,32 @@ try:
 except ValueError:
     raise RuntimeError("Переменная ADMINS должна содержать ID через запятую")
 
+CLASS_CHAT_ID = int(os.environ["CLASS_CHAT_ID"]) if os.environ.get("CLASS_CHAT_ID") else None
+
 BY_TZ = ZoneInfo("Europe/Minsk")
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_FILE = os.environ.get("DB_PATH", os.path.join(BASE_DIR, "bot_webapp_data.db"))
 MINIAPP_SHORT_NAME = "ezs"
-AUTH_MAX_AGE = 86400            # срок действия initData, секунд
-ADMIN_LINK_TTL = 86400          # срок действия личной админ-ссылки, секунд
+AUTH_MAX_AGE = 6 * 3600         # срок действия initData, секунд
+ADMIN_LINK_TTL = 3600           # срок действия личной админ-ссылки, секунд
 ALERT_COOLDOWN = 600            # одинаковое уведомление не чаще раза в 10 минут, секунд
 SATURDAY_SWITCH_HOUR = 14       # с субботы после этого часа текущей становится следующая неделя
 SUBJECT_HORIZON_DAYS = 56       # на сколько дней вперёд ищем пары по предметам
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-)
+_LOG_FMT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+
+
+class RedactingFormatter(logging.Formatter):
+    def format(self, record):
+        return super().format(record).replace(TOKEN, "***")
+
+
+logging.basicConfig(level=logging.INFO, format=_LOG_FMT)
+for _h in logging.getLogger().handlers:
+    _h.setFormatter(RedactingFormatter(_LOG_FMT))
 log = logging.getLogger("IgrikWebAppBotRender")
 
-bot = telebot.TeleBot(TOKEN, threaded=True)
+bot = telebot.TeleBot(TOKEN, threaded=True, num_threads=8)
 
 _bot_username_cache = (os.environ.get("BOT_USERNAME") or "").strip() or None
 _render_url_cache = (os.environ.get("WEBAPP_URL") or "").strip() or None
@@ -81,14 +93,19 @@ db_lock = Lock()
 # --- УВЕДОМЛЕНИЯ АДМИНИСТРАТОРАМ ---
 _alert_last_sent = {}
 _alert_lock = Lock()
+_ALERT_MAX_KEYS = 500
 
 
 def notify_admins(text, key=None):
+    text = str(text).replace(TOKEN, "***")
     key = key or text[:80]
     now = time.time()
     with _alert_lock:
         if now - _alert_last_sent.get(key, 0) < ALERT_COOLDOWN:
             return
+        if len(_alert_last_sent) > _ALERT_MAX_KEYS:
+            for k in [k for k, t in _alert_last_sent.items() if now - t > ALERT_COOLDOWN]:
+                del _alert_last_sent[k]
         _alert_last_sent[key] = now
 
     for admin_id in ADMINS:
@@ -179,6 +196,32 @@ def get_request_user():
     if uid is not None:
         return uid, "Админ", ""
     return None, None, None
+
+
+_member_cache = {}
+
+
+def is_class_member(user_id):
+    if CLASS_CHAT_ID is None or user_id in ADMINS:
+        return True
+    cached = _member_cache.get(user_id)
+    if cached and time.time() - cached[1] < 600:
+        return cached[0]
+    try:
+        status = bot.get_chat_member(CLASS_CHAT_ID, user_id).status
+        ok = status in ("member", "administrator", "creator")
+    except Exception:
+        ok = False
+    if len(_member_cache) > 5000:
+        _member_cache.clear()
+    _member_cache[user_id] = (ok, time.time())
+    return ok
+
+
+def safe_author(first_name, last_name):
+    name = f"{first_name} {last_name}".strip()
+    name = "".join(ch for ch in name if ch.isprintable())
+    return name[:64] or "Студент"
 
 
 # --- ИНТЕРФЕЙС МИНИ-ПРИЛОЖЕНИЯ ---
@@ -906,6 +949,7 @@ HTML_TEMPLATE = r"""
         tg.expand();
 
         const authToken = new URLSearchParams(window.location.search).get('t') || '';
+        if (authToken) history.replaceState(null, '', location.pathname);
 
         let appData = null;
         let activeTab = 'schedule';
@@ -1203,6 +1247,11 @@ HTML_TEMPLATE = r"""
             return fetch('/api/data', { headers: authHeaders(false) })
                 .then(res => res.json())
                 .then(data => {
+                    if (data.status === 'error') {
+                        document.getElementById('schedule-container').innerHTML =
+                            `<div class="toast-empty">${esc(data.message || 'Нет доступа')}</div>`;
+                        return;
+                    }
                     const first = appData === null;
                     appData = data;
                     if (data.is_admin) {
@@ -1760,6 +1809,54 @@ HTML_TEMPLATE = r"""
 
 # --- FLASK ---
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
+
+_rl_hits = defaultdict(deque)
+_rl_lock = Lock()
+
+
+def rate_limited(key, limit, window):
+    now = time.time()
+    with _rl_lock:
+        q = _rl_hits[key]
+        while q and now - q[0] > window:
+            q.popleft()
+        if len(q) >= limit:
+            return True
+        q.append(now)
+        if len(_rl_hits) > 10000:
+            for k in [k for k, v in _rl_hits.items() if not v or now - v[-1] > 3600]:
+                del _rl_hits[k]
+        return False
+
+
+@app.before_request
+def global_rate_limit():
+    if rate_limited(f"ip:{request.remote_addr}", 120, 60):
+        return jsonify({"status": "error", "message": "Слишком много запросов"}), 429
+
+
+@app.after_request
+def add_security_headers(resp):
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://telegram.org; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
+        "frame-ancestors https://web.telegram.org https://webk.telegram.org https://webz.telegram.org"
+    )
+    return resp
+
+
+class BadInput(Exception):
+    pass
+
+
+@app.errorhandler(BadInput)
+def handle_bad_input(e):
+    return jsonify({"status": "error", "message": str(e) or "Некорректные данные"}), 400
 
 
 @app.errorhandler(Exception)
@@ -1772,6 +1869,50 @@ def handle_web_exception(e):
         key=f"web:{type(e).__name__}:{request.path}",
     )
     return jsonify({"status": "error", "message": "Внутренняя ошибка сервера"}), 500
+
+
+def json_body():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        raise BadInput("Ожидался JSON-объект")
+    return data
+
+
+def str_field(data, key, max_len, required=False):
+    v = data.get(key)
+    if v is None:
+        v = ""
+    if not isinstance(v, str):
+        raise BadInput(f"Поле {key} должно быть строкой")
+    v = v.strip()
+    if len(v) > max_len:
+        raise BadInput(f"Поле {key} слишком длинное")
+    if required and not v:
+        raise BadInput(f"Поле {key} пустое")
+    return v
+
+
+def int_field(data, key):
+    v = data.get(key)
+    if not isinstance(v, int) or isinstance(v, bool) or not (0 <= v < 2**53):
+        raise BadInput(f"Поле {key} должно быть целым числом")
+    return v
+
+
+def date_field(data, key, max_ahead_days=120):
+    raw = data.get(key)
+    if not isinstance(raw, str):
+        raise BadInput("Укажите дату")
+    try:
+        d = date.fromisoformat(raw)
+    except ValueError:
+        raise BadInput("Неверный формат даты")
+    today = get_now().date()
+    if d < today:
+        raise BadInput("Дата уже прошла")
+    if d > today + timedelta(days=max_ahead_days):
+        raise BadInput("Слишком далёкая дата")
+    return d
 
 
 @app.route("/")
@@ -1950,6 +2091,12 @@ SUBJECT_ALIASES = {
     "руслит": "Рус. лит.",
     "русская литература": "Рус. лит.",
     "рус литра": "Рус. лит.",
+    # Физика
+    "физика": "Физика",
+    "физ": "Физика",
+    "физ.": "Физика",
+    "физик": "Физика",
+    "физичка": "Физика",
     # МП
     "мп": "МП",
     "медподготовка": "МП",
@@ -2016,12 +2163,8 @@ SUBJECT_ALIASES = {
     "классный час": "Воспит. час",
 }
 
-# Физика остаётся отдельной от физкультуры
-SUBJECT_ALIASES["физика"] = "Физика"
-SUBJECT_ALIASES["физ"] = "Физика"
-SUBJECT_ALIASES["физ."] = "Физика"
-SUBJECT_ALIASES["физик"] = "Физика"
-SUBJECT_ALIASES["физичка"] = "Физика"
+LESSON_PREFIX_RE = re.compile(r"^[\w ,.()\-–]{1,60}$")
+TIME_RANGE_RE = re.compile(r"^\d{1,2}[.:]\d{2}-\d{1,2}[.:]\d{2}$")
 
 
 def _clean_alias_key(text: str) -> str:
@@ -2053,14 +2196,12 @@ def _normalize_lesson_line(lesson_str: str):
         return None
     if ":" in lesson_str:
         prefix, subj_raw = lesson_str.split(":", 1)
+        prefix = prefix.strip()
         norm_subj = normalize_subject(subj_raw)
-        if not norm_subj:
+        if not norm_subj or not LESSON_PREFIX_RE.match(prefix):
             return None
-        return f"{prefix.strip()}: {norm_subj}"
-    norm_subj = normalize_subject(lesson_str)
-    if not norm_subj:
-        return None
-    return norm_subj
+        return f"{prefix}: {norm_subj}"
+    return normalize_subject(lesson_str)
 
 
 # --- ДАННЫЕ ---
@@ -2209,7 +2350,9 @@ def get_day_schedule_for_date(target_date):
 @app.route("/api/data", methods=["GET"])
 def get_api_data():
     user_id, _, _ = get_request_user()
-    is_admin = user_id in ADMINS if user_id else False
+    if user_id is None:
+        return jsonify({"status": "error", "message": "Нет доступа"}), 403
+    is_admin = user_id in ADMINS
 
     now = get_now()
     today = now.date()
@@ -2221,9 +2364,9 @@ def get_api_data():
 
     with db_lock, get_db() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT * FROM homework ORDER BY date_key DESC, id DESC")
+        cursor.execute("SELECT * FROM homework ORDER BY date_key DESC, id DESC LIMIT 500")
         homework = [dict(row) for row in cursor.fetchall()]
-        cursor.execute("SELECT * FROM announcements ORDER BY date_key ASC, id DESC")
+        cursor.execute("SELECT * FROM announcements ORDER BY date_key ASC, id DESC LIMIT 100")
         announcements = [dict(row) for row in cursor.fetchall()]
 
     return jsonify({
@@ -2244,26 +2387,23 @@ def update_schedule():
     if user_id not in ADMINS:
         return jsonify({"status": "error", "message": "Нет прав админа"}), 403
 
-    data = request.get_json(silent=True) or {}
-    day = data.get("day")
+    data = json_body()
+    day = str_field(data, "day", 20)
     week_type = data.get("week_type")
     lessons = data.get("lessons")
 
-    if not isinstance(day, str) or day not in SCHEDULE:
-        return jsonify({"status": "error", "message": "Неверный день"}), 400
+    if day not in SCHEDULE:
+        raise BadInput("Неверный день")
     if not isinstance(week_type, int) or isinstance(week_type, bool) or week_type not in (0, 1):
-        return jsonify({"status": "error", "message": "Неверный тип недели"}), 400
+        raise BadInput("Неверный тип недели")
     if not isinstance(lessons, list) or len(lessons) > 50:
-        return jsonify({"status": "error", "message": "Неверные данные"}), 400
+        raise BadInput("Неверные данные")
 
     normalized_lessons = []
     for item in lessons:
         norm = _normalize_lesson_line(item)
         if norm is None:
-            return jsonify({
-                "status": "error",
-                "message": f"Недопустимое или нераспознанное название предмета: {item}",
-            }), 400
+            raise BadInput(f"Недопустимое или нераспознанное название предмета: {item}")
         normalized_lessons.append(norm)
 
     with db_lock:
@@ -2279,37 +2419,26 @@ def update_schedule():
 @app.route("/api/homework", methods=["POST"])
 def add_homework():
     user_id, first_name, last_name = get_request_user()
-    if user_id is None:
+    if user_id is None or not is_class_member(user_id):
         return jsonify({"status": "error", "message": "Нет доступа"}), 403
+    if rate_limited(f"hw:{user_id}", 10, 600):
+        return jsonify({"status": "error", "message": "Слишком часто"}), 429
 
-    author = first_name + (f" {last_name}" if last_name else "")
-    data = request.get_json(silent=True) or {}
+    data = json_body()
+    parsed_date = date_field(data, "date_key")
+    raw_subject = str_field(data, "subject", 100, required=True)
+    task = str_field(data, "task", 2000, required=True)
 
-    date_key_str = data.get("date_key")
-    if not date_key_str:
-        return jsonify({"status": "error", "message": "Отсутствует дата"}), 400
-    try:
-        parsed_date = date.fromisoformat(str(date_key_str))
-    except ValueError:
-        return jsonify({"status": "error", "message": "Неверный формат даты"}), 400
-
-    if parsed_date < get_now().date():
-        return jsonify({"status": "error", "message": "Нельзя записать ДЗ на прошедший день"}), 400
-
-    subject = normalize_subject(data.get("subject") or "") or (data.get("subject") or "").strip()
-    task = (data.get("task") or "").strip()
-
-    if not subject or not task:
-        return jsonify({"status": "error", "message": "Пустые поля"}), 400
+    subject = normalize_subject(raw_subject) or raw_subject
     if subject not in get_subjects():
-        return jsonify({"status": "error", "message": "Выберите предмет из списка"}), 400
-    if len(subject) > 100 or len(task) > 2000:
-        return jsonify({"status": "error", "message": "Превышена максимальная длина полей"}), 400
+        raise BadInput("Выберите предмет из списка")
 
     with db_lock, get_db() as conn:
+        if conn.execute("SELECT COUNT(*) FROM homework").fetchone()[0] >= 2000:
+            return jsonify({"status": "error", "message": "Лимит записей исчерпан"}), 429
         conn.execute(
             "INSERT INTO homework (date_key, subject, task, author) VALUES (?, ?, ?, ?)",
-            (parsed_date.isoformat(), subject, task, author),
+            (parsed_date.isoformat(), subject, task, safe_author(first_name, last_name)),
         )
     return jsonify({"status": "success"})
 
@@ -2320,10 +2449,8 @@ def delete_homework():
     if user_id not in ADMINS:
         return jsonify({"status": "error", "message": "Нет прав админа"}), 403
 
-    data = request.get_json(silent=True) or {}
-    hw_id = data.get("id")
-    if not isinstance(hw_id, int) or isinstance(hw_id, bool):
-        return jsonify({"status": "error", "message": "Неверный идентификатор"}), 400
+    data = json_body()
+    hw_id = int_field(data, "id")
 
     with db_lock, get_db() as conn:
         cur = conn.execute("DELETE FROM homework WHERE id = ?", (hw_id,))
@@ -2340,22 +2467,11 @@ def add_announcement():
     if user_id not in ADMINS:
         return jsonify({"status": "error", "message": "Нет прав админа"}), 403
 
-    data = request.get_json(silent=True) or {}
-    text = (data.get("text") or "").strip()
-    if not text:
-        return jsonify({"status": "error", "message": "Пустой текст"}), 400
-    if len(text) > 1000:
-        return jsonify({"status": "error", "message": "Слишком длинный текст"}), 400
+    data = json_body()
+    text = str_field(data, "text", 1000, required=True)
+    parsed_date = date_field(data, "date_key")
 
-    date_key_str = data.get("date_key")
-    try:
-        parsed_date = date.fromisoformat(str(date_key_str))
-    except ValueError:
-        return jsonify({"status": "error", "message": "Укажите дату объявления"}), 400
-    if parsed_date < get_now().date():
-        return jsonify({"status": "error", "message": "Дата уже прошла"}), 400
-
-    author = first_name + (f" {last_name}" if last_name else "")
+    author = safe_author(first_name, last_name)
     created = get_now().strftime("%d.%m.%Y %H:%M")
     with db_lock, get_db() as conn:
         conn.execute(
@@ -2371,10 +2487,8 @@ def delete_announcement():
     if user_id not in ADMINS:
         return jsonify({"status": "error", "message": "Нет прав админа"}), 403
 
-    data = request.get_json(silent=True) or {}
-    ann_id = data.get("id")
-    if not isinstance(ann_id, int) or isinstance(ann_id, bool):
-        return jsonify({"status": "error", "message": "Неверный идентификатор"}), 400
+    data = json_body()
+    ann_id = int_field(data, "id")
 
     with db_lock, get_db() as conn:
         cur = conn.execute("DELETE FROM announcements WHERE id = ?", (ann_id,))
@@ -2491,33 +2605,41 @@ def set_meta(key, value):
         conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
 
 
+def _deliver(chat_id, text, markup=None):
+    for _ in range(3):
+        try:
+            bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=markup)
+            return True
+        except ApiTelegramException as e:
+            if e.error_code == 429:
+                params = (getattr(e, "result_json", None) or {}).get("parameters", {})
+                time.sleep(int(params.get("retry_after", 3)) + 1)
+                continue
+            desc = (getattr(e, "description", "") or "").lower()
+            if e.error_code == 403 or (e.error_code == 400 and ("chat not found" in desc or "kicked" in desc)):
+                unregister_chat(chat_id)
+            else:
+                log.error("Ошибка отправки в %s: %s", chat_id, e)
+            return False
+        except Exception as e:
+            log.error("Ошибка отправки в %s: %s", chat_id, e)
+            return False
+    return False
+
+
 def send_schedule_to_groups():
     text = format_day(get_now().date(), "Сегодня")
     for chat_id in get_chats():
-        try:
-            bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=get_group_keyboard())
-        except telebot.apihelper.ApiTelegramException as e:
-            if e.error_code in (400, 403):
-                unregister_chat(chat_id)
-            else:
-                log.error("Ошибка отправки в группу %s: %s", chat_id, e)
-        except Exception as e:
-            log.error("Ошибка отправки в группу %s: %s", chat_id, e)
+        _deliver(chat_id, text, get_group_keyboard())
+        time.sleep(0.05)
 
 
 def send_announcement_to_groups(text, date_key):
     shown = date.fromisoformat(date_key).strftime("%d.%m")
-    msg = f"📢 <b>Объявление на {shown}</b>\n\n{html.escape(text)}"
+    msg = f"📢 <b>Объявление на {shown}</b>\n\n{html.escape(text[:3000])}"
     for chat_id in get_chats():
-        try:
-            bot.send_message(chat_id, msg, parse_mode="HTML")
-        except telebot.apihelper.ApiTelegramException as e:
-            if e.error_code in (400, 403):
-                unregister_chat(chat_id)
-            else:
-                log.error("Ошибка отправки объявления в группу %s: %s", chat_id, e)
-        except Exception as e:
-            log.error("Ошибка отправки объявления в группу %s: %s", chat_id, e)
+        _deliver(chat_id, msg)
+        time.sleep(0.05)
 
 
 def notify_due_announcements():
@@ -2571,12 +2693,15 @@ def daily_scheduler():
 # --- ОБРАБОТЧИКИ БОТА ---
 @bot.message_handler(commands=["start", "menu"])
 def cmd_start(message):
+    if message.from_user and rate_limited(f"tg:{message.from_user.id}", 5, 10):
+        return
     if message.chat.type == "private":
         send_safe(message.chat.id, "Привет! Используйте кнопки ниже:", get_private_keyboard())
-    else:
+        return
+    if message.from_user and message.from_user.id in ADMINS:
         register_chat(message.chat.id, message.chat.title)
-        send_safe(message.chat.id, "Привет! Кнопки ниже:", get_group_keyboard())
-        send_safe(message.chat.id, "Мини-приложение группы:", get_group_inline())
+    send_safe(message.chat.id, "Привет! Кнопки ниже:", get_group_keyboard())
+    send_safe(message.chat.id, "Мини-приложение группы:", get_group_inline())
 
 
 @bot.my_chat_member_handler()
@@ -2586,13 +2711,21 @@ def on_my_chat_member(update):
         return
     status = update.new_chat_member.status
     if status in ("member", "administrator"):
-        register_chat(chat.id, chat.title)
+        if update.from_user and update.from_user.id in ADMINS:
+            register_chat(chat.id, chat.title)
+        else:
+            try:
+                bot.leave_chat(chat.id)
+            except Exception as e:
+                log.warning("leave_chat %s: %s", chat.id, e)
     elif status in ("left", "kicked"):
         unregister_chat(chat.id)
 
 
 @bot.message_handler(commands=["sendtoday"])
 def cmd_sendtoday(message):
+    if message.from_user and rate_limited(f"tg:{message.from_user.id}", 5, 10):
+        return
     if message.from_user.id not in ADMINS:
         send_safe(message.chat.id, "У вас нет прав администратора.")
         return
@@ -2602,6 +2735,8 @@ def cmd_sendtoday(message):
 
 @bot.message_handler(commands=["admin"])
 def cmd_admin(message):
+    if message.from_user and rate_limited(f"tg:{message.from_user.id}", 5, 10):
+        return
     if message.chat.type != "private":
         send_safe(message.chat.id, "Команда /admin работает только в личке с ботом.")
         return
@@ -2621,6 +2756,8 @@ def cmd_admin(message):
 
 @bot.message_handler(commands=["myid"])
 def cmd_myid(message):
+    if message.from_user and rate_limited(f"tg:{message.from_user.id}", 5, 10):
+        return
     uid = message.from_user.id
     status = "да" if uid in ADMINS else "нет"
     send_safe(message.chat.id, f"Ваш ID: <code>{uid}</code>\nАдмин: {status}")
@@ -2628,6 +2765,8 @@ def cmd_myid(message):
 
 @bot.message_handler(commands=["week"])
 def cmd_week(message):
+    if message.from_user and rate_limited(f"tg:{message.from_user.id}", 5, 10):
+        return
     send_safe(message.chat.id, format_week(), keyboard_for(message))
 
 
@@ -2638,7 +2777,12 @@ def on_text(message):
 
     if action is None:
         if message.chat.type == "private" and text in ("меню", "приложение"):
+            if message.from_user and rate_limited(f"tg:{message.from_user.id}", 5, 10):
+                return
             send_safe(message.chat.id, "Используйте кнопки меню ниже:", get_private_keyboard())
+        return
+
+    if message.from_user and rate_limited(f"tg:{message.from_user.id}", 5, 10):
         return
 
     try:
@@ -2892,13 +3036,8 @@ def _authorized_widget_write():
     user_id, _, _ = get_request_user()
     if user_id in ADMINS:
         return True
-    token = (
-        request.headers.get("X-Widget-Token")
-        or request.args.get("token")
-        or (request.get_json(silent=True) or {}).get("token")
-        or ""
-    ).strip()
-    return bool(token) and hmac.compare_digest(token, WIDGET_TOKEN)
+    token = (request.headers.get("X-Widget-Token") or "").strip()
+    return bool(token) and hmac.compare_digest(token.encode(), WIDGET_TOKEN.encode())
 
 
 @app.route("/widget", methods=["GET"])
@@ -2912,10 +3051,20 @@ def widget_json():
     )
 
 
+_png_cache = {"key": None, "data": None}
+_png_lock = Lock()
+
+
 @app.route("/widget.png", methods=["GET"])
 def widget_png():
-    payload = build_widget_payload()
-    png_bytes = render_widget_png(payload)
+    if rate_limited(f"png:{request.remote_addr}", 20, 60):
+        return Response("Too many requests", status=429)
+    key = get_now().strftime("%Y%m%d%H%M")
+    with _png_lock:
+        if _png_cache["key"] != key:
+            _png_cache["data"] = render_widget_png(build_widget_payload())
+            _png_cache["key"] = key
+        png_bytes = _png_cache["data"]
     return Response(
         png_bytes,
         status=200,
@@ -2928,17 +3077,16 @@ def widget_png():
 def widget_update():
     if not _authorized_widget_write():
         return jsonify({"status": "error", "message": "Неверный токен доступа"}), 403
+    if rate_limited(f"wu:{request.remote_addr}", 30, 60):
+        return jsonify({"status": "error", "message": "Слишком много запросов"}), 429
 
-    data = request.get_json(silent=True) or {}
-    action = (data.get("action") or "").strip()
+    data = json_body()
+    action = str_field(data, "action", 30)
     now = get_now()
 
     target_date_str = data.get("date")
     if target_date_str:
-        try:
-            target_date = date.fromisoformat(str(target_date_str))
-        except ValueError:
-            return jsonify({"status": "error", "message": "Неверная дата"}), 400
+        target_date = date_field(data, "date")
     else:
         target_date = date.fromisoformat(build_widget_payload(now)["meta"]["date"])
 
@@ -2946,13 +3094,10 @@ def widget_update():
     week_type = get_week_type(target_date)
 
     if action == "replace_lesson":
-        idx = data.get("index")
-        norm_subj = normalize_subject(data.get("subject") or "")
-        if not isinstance(idx, int) or not norm_subj:
-            return jsonify({
-                "status": "error",
-                "message": "Укажите индекс пары и допустимое название предмета",
-            }), 400
+        idx = int_field(data, "index")
+        norm_subj = normalize_subject(str_field(data, "subject", 100))
+        if not norm_subj:
+            raise BadInput("Укажите допустимое название предмета")
         with db_lock:
             lessons = list(SCHEDULE.get(day_name, [[], []])[week_type])
             if idx < 0 or idx >= len(lessons):
@@ -2972,9 +3117,7 @@ def widget_update():
         return jsonify({"status": "success", "widget": build_widget_payload()})
 
     if action == "cancel_lesson":
-        idx = data.get("index")
-        if not isinstance(idx, int):
-            return jsonify({"status": "error", "message": "Укажите индекс пары"}), 400
+        idx = int_field(data, "index")
         with db_lock:
             lessons = list(SCHEDULE.get(day_name, [[], []])[week_type])
             if idx < 0 or idx >= len(lessons):
@@ -2989,15 +3132,14 @@ def widget_update():
         return jsonify({"status": "success", "widget": build_widget_payload()})
 
     if action == "add_lesson":
-        label = (data.get("label") or "1 пара").strip()
-        time_rng = (data.get("time") or "08.30-10.10").strip()
-        norm_subj = normalize_subject(data.get("subject") or "")
+        label = str_field(data, "label", 60) or "1 пара"
+        time_rng = str_field(data, "time", 20) or "08.30-10.10"
+        if not LESSON_PREFIX_RE.match(label) or not TIME_RANGE_RE.match(time_rng):
+            raise BadInput("Недопустимая метка или время")
+        norm_subj = normalize_subject(str_field(data, "subject", 100))
         if not norm_subj:
-            return jsonify({
-                "status": "error",
-                "message": "Укажите допустимое название предмета",
-            }), 400
-        entry = f"{label} ({time_rng}): {norm_subj}" if time_rng else f"{label}: {norm_subj}"
+            raise BadInput("Укажите допустимое название предмета")
+        entry = f"{label} ({time_rng}): {norm_subj}"
         with db_lock:
             lessons = list(SCHEDULE.get(day_name, [[], []])[week_type])
             lessons.append(entry)
@@ -3010,10 +3152,11 @@ def widget_update():
         return jsonify({"status": "success", "widget": build_widget_payload()})
 
     if action == "add_homework":
-        subj = normalize_subject(data.get("subject") or "") or (data.get("subject") or "").strip()
-        task = (data.get("task") or "").strip()
-        if not subj or not task:
-            return jsonify({"status": "error", "message": "Заполните предмет и задание"}), 400
+        raw_subj = str_field(data, "subject", 100, required=True)
+        subj = normalize_subject(raw_subj) or raw_subj
+        if subj not in get_subjects():
+            raise BadInput("Выберите предмет из списка")
+        task = str_field(data, "task", 2000, required=True)
         with db_lock, get_db() as conn:
             conn.execute(
                 "INSERT INTO homework (date_key, subject, task, author) VALUES (?, ?, ?, ?)",
@@ -3022,9 +3165,7 @@ def widget_update():
         return jsonify({"status": "success", "widget": build_widget_payload()})
 
     if action == "add_announcement":
-        text = (data.get("text") or "").strip()
-        if not text:
-            return jsonify({"status": "error", "message": "Введите текст объявления"}), 400
+        text = str_field(data, "text", 1000, required=True)
         created = now.strftime("%d.%m.%Y %H:%M")
         with db_lock, get_db() as conn:
             conn.execute(
@@ -3033,7 +3174,7 @@ def widget_update():
             )
         return jsonify({"status": "success", "widget": build_widget_payload()})
 
-    return jsonify({"status": "error", "message": "Неизвестное действие"}), 400
+    raise BadInput("Неизвестное действие")
 
 
 WIDGET_PWA_HTML = r"""<!DOCTYPE html>
@@ -3139,7 +3280,13 @@ WIDGET_PWA_HTML = r"""<!DOCTYPE html>
   <script>
     const params = new URLSearchParams(location.search);
     const token = params.get('token') || localStorage.getItem('widget_token') || '';
-    if (params.get('token')) localStorage.setItem('widget_token', params.get('token'));
+    if (params.get('token')) {
+      localStorage.setItem('widget_token', params.get('token'));
+      history.replaceState(null, '', location.pathname);
+    }
+
+    const esc = s => String(s ?? '').replace(/[&<>"']/g,
+      c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
     let currentMeta = null;
 
@@ -3168,15 +3315,21 @@ WIDGET_PWA_HTML = r"""<!DOCTYPE html>
       box.innerHTML = lessons.map((l, i) => `
         <div class="row">
           <div class="row-info">
-            <div class="row-t">${l.label} • ${l.start}–${l.end}</div>
-            <div class="row-s">${l.subject}</div>
+            <div class="row-t">${esc(l.label)} • ${esc(l.start)}–${esc(l.end)}</div>
+            <div class="row-s">${esc(l.subject)}</div>
           </div>
           <div class="row-act">
-            <button class="btn btn-ghost" onclick="replaceLesson(${i}, '${String(l.subject).replace(/'/g, "\\'")}')">Замена</button>
-            <button class="btn btn-danger" onclick="cancelLesson(${i})">✕</button>
+            <button class="btn btn-ghost" data-act="replace" data-i="${i}">Замена</button>
+            <button class="btn btn-danger" data-act="cancel" data-i="${i}">✕</button>
           </div>
         </div>
       `).join('');
+      box.querySelectorAll('button[data-act]').forEach(b => {
+        const i = Number(b.dataset.i);
+        b.onclick = () => b.dataset.act === 'replace'
+          ? replaceLesson(i, lessons[i].subject)
+          : cancelLesson(i);
+      });
     }
 
     async function sendAction(payload) {
