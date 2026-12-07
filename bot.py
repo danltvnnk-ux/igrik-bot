@@ -846,11 +846,11 @@ HTML_TEMPLATE = r"""
     <div id="denied-sheet" class="sheet glass">
         <div class="handle"></div>
         <div class="sh-title">
-            <span>🚫 Отказано в доступе</span>
+            <span>Отказано в доступе</span>
             <button class="sh-close" onclick="closeDeniedModal()">✕</button>
         </div>
         <div class="denied-box">
-            Изменять расписание могут только администраторы. Обычным участникам доступен просмотр расписания и остальные функции.
+            Изменить расписание могут только администраторы.
         </div>
         <button class="btn btn-block" style="margin-top:14px" onclick="closeDeniedModal()">Понятно</button>
     </div>
@@ -2784,8 +2784,6 @@ WIDGET_TOKEN = (os.environ.get("WIDGET_TOKEN") or "").strip() or hashlib.sha256(
     b"widget-sync|" + TOKEN.encode()
 ).hexdigest()[:32]
 
-# Каждая запись: (num, label, start_hm, end_hm, pauses_list)
-# pauses_list: список кортежей ((p_start_h, p_start_m), (p_end_h, p_end_m), kind_label)
 WEEKDAY_BELL_SLOTS = [
     (1, "1 пара", (8, 30), (10, 10), [((9, 15), (9, 25), "Перемена")]),
     (2, "2 пара", (10, 20), (12, 0), [((11, 5), (11, 15), "Перемена")]),
@@ -2907,7 +2905,7 @@ def build_widget_payload(now=None):
 
     if today_slots:
         active_slot = None
-        pause_info = None  # (pause_start_m, pause_end_m, pause_kind)
+        pause_info = None
 
         for s in today_slots:
             if s["start_m"] <= now_m <= s["end_m"]:
@@ -2933,7 +2931,6 @@ def build_widget_payload(now=None):
         elif active_slot:
             status = f"Идёт {active_slot['label']} • до {_fmt_min(active_slot['end_m'])}"
             current = f"{active_slot['subject']} ({active_slot['label']})"
-            # Проверяем, не ждёт ли впереди пауза внутри этой пары
             next_pause = next(
                 ((ps_m, pe_m, p_kind) for ps_m, pe_m, p_kind in active_slot["pauses"] if ps_m > now_m),
                 None,
@@ -3410,3 +3407,4 @@ def start_background_workers():
 if __name__ == "__main__":
     start_background_workers()
     run_polling_loop()
+    
