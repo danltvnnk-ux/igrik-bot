@@ -777,6 +777,16 @@ HTML_TEMPLATE = r"""
             color: var(--text-3);
             font-size: 14px;
         }
+
+        .denied-box {
+            padding: 16px;
+            border-radius: 18px;
+            background: rgba(120, 30, 30, 0.22);
+            border: 1px solid rgba(242, 160, 154, 0.28);
+            color: #FFD6D3;
+            font-size: 14px;
+            line-height: 1.45;
+        }
     </style>
 </head>
 <body>
@@ -832,6 +842,18 @@ HTML_TEMPLATE = r"""
     </div>
 
     <div id="bd" class="sheet-bd" onclick="closeAllSheets()"></div>
+
+    <div id="denied-sheet" class="sheet glass">
+        <div class="handle"></div>
+        <div class="sh-title">
+            <span>🚫 Отказано в доступе</span>
+            <button class="sh-close" onclick="closeDeniedModal()">✕</button>
+        </div>
+        <div class="denied-box">
+            Изменять расписание могут только администраторы. Обычным участникам доступен просмотр расписания и остальные функции.
+        </div>
+        <button class="btn btn-block" style="margin-top:14px" onclick="closeDeniedModal()">Понятно</button>
+    </div>
 
     <div id="hw-sheet" class="sheet glass">
         <div class="handle"></div>
@@ -942,8 +964,10 @@ HTML_TEMPLATE = r"""
         const PAIR_SLOTS = [
             { label: '1 пара', time: '08.30-10.10' },
             { label: '2 пара', time: '10.20-12.00' },
-            { label: '3 пара', time: '12.40-14.20' },
-            { label: '4 пара', time: '14.30-16.10' }
+            { label: '3 пара', time: '12.40-14.30' },
+            { label: '4 пара', time: '14.40-16.20' },
+            { label: '5 пара', time: '16.30-18.10' },
+            { label: '6 пара', time: '18.20-20.00' }
         ];
         const LESSON_SLOTS = [
             { label: '7 урок', time: '14.30-15.15' },
@@ -1033,6 +1057,14 @@ HTML_TEMPLATE = r"""
             document.getElementById('bd').classList.remove('open');
             document.body.classList.remove('sheet-open');
             editingDay = null;
+        }
+
+        function openDeniedModal() {
+            haptic('error');
+            openSheet('denied-sheet');
+        }
+        function closeDeniedModal() {
+            closeSheet('denied-sheet');
         }
 
         function moveInd(segId) {
@@ -1296,7 +1328,7 @@ HTML_TEMPLATE = r"""
                     <div style="display:flex;flex-direction:column;gap:6px">${lessons}</div>
                     <div class="dact">
                         <button class="btn btn-sm" onclick="openDayHwModal('${esc(day.full_date)}', '${esc(day.day)}', '${esc(day.date)}')">Домашка</button>
-                        ${appData.is_admin ? `<button class="btn btn-ghost btn-sm" onclick="openEditModal('${esc(day.day)}')">Изменить</button>` : ''}
+                        <button class="btn btn-ghost btn-sm" onclick="onEditButtonClick('${esc(day.day)}')">Изменить</button>
                     </div>
                 </div>`;
             }).join('');
@@ -1306,6 +1338,14 @@ HTML_TEMPLATE = r"""
                 const el = container.querySelector('.card.today');
                 if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'center' }), 500);
             }
+        }
+
+        function onEditButtonClick(dayName) {
+            if (!appData || !appData.is_admin) {
+                openDeniedModal();
+                return;
+            }
+            openEditModal(dayName);
         }
 
         function openDayHwModal(fullDateStr, dayName, shortDateStr) {
@@ -1328,7 +1368,10 @@ HTML_TEMPLATE = r"""
         function closeDayHwModal() { closeSheet('day-sheet'); }
 
         function openEditModal(dayName) {
-            if (!appData || !appData.is_admin) return;
+            if (!appData || !appData.is_admin) {
+                openDeniedModal();
+                return;
+            }
             editingDay = dayName;
             const schedule = activeWeekType === 'current' ? appData.current_week : appData.next_week;
             const dayObj = schedule.find(d => d.day === dayName);
@@ -1922,13 +1965,13 @@ SCHEDULE = {
         [
             "1 пара (08.30-10.10): Химия",
             "2 пара (10.20-12.00): Математика",
-            "3 пара (12.40-14.20): Бел. яз.",
+            "3 пара (12.40-14.30): Бел. яз.",
             "7 урок (14.30-15.15): Воспит. час",
         ],
         [
             "1 пара (08.30-10.10): Химия",
             "2 пара (10.20-12.00): Математика",
-            "3 пара (12.40-14.20): Бел. яз.",
+            "3 пара (12.40-14.30): Бел. яз.",
             "7 урок (14.30-15.15): Воспит. час",
         ],
     ],
@@ -1936,41 +1979,41 @@ SCHEDULE = {
         [
             "1 пара (08.30-10.10): Биология",
             "2 пара (10.20-12.00): Рус. лит.",
-            "3 пара (12.40-14.20): Физика",
-            "4 пара (14.30-16.10): МП",
+            "3 пара (12.40-14.30): Физика",
+            "4 пара (14.40-16.20): МП",
         ],
         [
             "1 пара (08.30-10.10): Биология",
             "2 пара (10.20-12.00): Рус. лит.",
-            "3 пара (12.40-14.20): Физика",
-            "4 пара (14.30-16.10): МП",
+            "3 пара (12.40-14.30): Физика",
+            "4 пара (14.40-16.20): МП",
         ],
     ],
     "Среда": [
         [
             "1 пара (08.30-10.10): Математика",
             "2 пара (10.20-12.00): Бел. лит.",
-            "3 пара (12.40-14.20): География",
+            "3 пара (12.40-14.30): География",
         ],
         [
             "1 пара (08.30-10.10): Математика",
             "2 пара (10.20-12.00): Бел. лит.",
-            "3 пара (12.40-14.20): География",
-            "4 пара (14.30-16.10): Информ.",
+            "3 пара (12.40-14.30): География",
+            "4 пара (14.40-16.20): Информ.",
         ],
     ],
     "Четверг": [
         [
             "1 пара (08.30-10.10): Математика",
             "2 пара (10.20-12.00): Биология",
-            "3 пара (12.40-14.20): Физра",
+            "3 пара (12.40-14.30): Физра",
             "7 урок (14.30-15.15): Инфочас",
             "8,9 урок (15.25-17.05): ДП",
         ],
         [
             "1 пара (08.30-10.10): Физика",
             "2 пара (10.20-12.00): История Беларуси",
-            "3 пара (12.40-14.20): Физра",
+            "3 пара (12.40-14.30): Физра",
             "7 урок (14.30-15.15): Инфочас",
             "8,9 урок (15.25-17.05): ДП",
         ],
@@ -1979,12 +2022,12 @@ SCHEDULE = {
         [
             "1 пара (08.30-10.10): Рус. яз.",
             "2 пара (10.20-12.00): Математика",
-            "3 пара (12.40-14.20): Информ.",
+            "3 пара (12.40-14.30): Информ.",
         ],
         [
             "1 пара (08.30-10.10): Рус. яз.",
             "2 пара (10.20-12.00): Математика",
-            "3 пара (12.40-14.20): Информ.",
+            "3 пара (12.40-14.30): Информ.",
         ],
     ],
     "Суббота": [
@@ -2349,7 +2392,7 @@ def get_api_data():
 def update_schedule():
     user_id, _, _ = get_request_user()
     if user_id not in ADMINS:
-        return jsonify({"status": "error", "message": "Нет прав админа"}), 403
+        return jsonify({"status": "error", "message": "Отказано в доступе"}), 403
 
     data = json_body()
     day = str_field(data, "day", 20)
@@ -2407,7 +2450,7 @@ def add_homework():
 def delete_homework():
     user_id, _, _ = get_request_user()
     if user_id not in ADMINS:
-        return jsonify({"status": "error", "message": "Нет прав админа"}), 403
+        return jsonify({"status": "error", "message": "Отказано в доступе"}), 403
 
     data = json_body()
     hw_id = int_field(data, "id")
@@ -2425,7 +2468,7 @@ def delete_homework():
 def add_announcement():
     user_id, first_name, last_name = get_request_user()
     if user_id not in ADMINS:
-        return jsonify({"status": "error", "message": "Нет прав админа"}), 403
+        return jsonify({"status": "error", "message": "Отказано в доступе"}), 403
 
     data = json_body()
     text = str_field(data, "text", 1000, required=True)
@@ -2445,7 +2488,7 @@ def add_announcement():
 def delete_announcement():
     user_id, _, _ = get_request_user()
     if user_id not in ADMINS:
-        return jsonify({"status": "error", "message": "Нет прав админа"}), 403
+        return jsonify({"status": "error", "message": "Отказано в доступе"}), 403
 
     data = json_body()
     ann_id = int_field(data, "id")
@@ -2741,21 +2784,23 @@ WIDGET_TOKEN = (os.environ.get("WIDGET_TOKEN") or "").strip() or hashlib.sha256(
     b"widget-sync|" + TOKEN.encode()
 ).hexdigest()[:32]
 
+# Каждая запись: (num, label, start_hm, end_hm, pauses_list)
+# pauses_list: список кортежей ((p_start_h, p_start_m), (p_end_h, p_end_m), kind_label)
 WEEKDAY_BELL_SLOTS = [
-    (1, "1 пара", (8, 30), (10, 10), (9, 15), (9, 25)),
-    (2, "2 пара", (10, 20), (12, 0), (11, 5), (11, 15)),
-    (3, "3 пара", (12, 40), (14, 30), (13, 25), (13, 45)),
-    (4, "4 пара", (14, 40), (16, 20), (15, 25), (15, 35)),
-    (5, "5 пара", (16, 30), (18, 10), (17, 15), (17, 25)),
-    (6, "6 пара", (18, 20), (20, 0), (19, 5), (19, 15)),
+    (1, "1 пара", (8, 30), (10, 10), [((9, 15), (9, 25), "Перемена")]),
+    (2, "2 пара", (10, 20), (12, 0), [((11, 5), (11, 15), "Перемена")]),
+    (3, "3 пара", (12, 40), (14, 30), [((13, 25), (13, 45), "Обед")]),
+    (4, "4 пара", (14, 40), (16, 20), [((15, 25), (15, 35), "Перемена")]),
+    (5, "5 пара", (16, 30), (18, 10), [((17, 15), (17, 25), "Перемена")]),
+    (6, "6 пара", (18, 20), (20, 0), [((19, 5), (19, 15), "Перемена")]),
 ]
 
 SATURDAY_BELL_SLOTS = [
-    (1, "1 пара", (8, 30), (10, 10), (9, 15), (9, 25)),
-    (2, "2 пара", (10, 20), (12, 0), (11, 5), (11, 15)),
-    (3, "3 пара", (12, 20), (14, 0), (13, 5), (13, 15)),
-    (4, "4 пара", (14, 10), (15, 50), (14, 55), (15, 5)),
-    (5, "5 пара", (16, 0), (17, 40), (16, 45), (16, 55)),
+    (1, "1 пара", (8, 30), (10, 10), [((9, 15), (9, 25), "Перемена")]),
+    (2, "2 пара", (10, 20), (12, 0), [((11, 5), (11, 15), "Перемена")]),
+    (3, "3 пара", (12, 20), (14, 0), [((13, 5), (13, 15), "Перемена")]),
+    (4, "4 пара", (14, 10), (15, 50), [((14, 55), (15, 5), "Перемена")]),
+    (5, "5 пара", (16, 0), (17, 40), [((16, 45), (16, 55), "Перемена")]),
 ]
 
 
@@ -2791,7 +2836,7 @@ def _get_day_slots_with_lessons(target_date):
     if wd == 6:
         return []
     bell_table = SATURDAY_BELL_SLOTS if wd == 5 else WEEKDAY_BELL_SLOTS
-    bell_by_num = {num: (lbl, st, en, br_s, br_e) for num, lbl, st, en, br_s, br_e in bell_table}
+    bell_by_num = {num: (lbl, st, en, pauses) for num, lbl, st, en, pauses in bell_table}
 
     lessons = get_day_schedule_for_date(target_date)
     parsed = []
@@ -2799,22 +2844,22 @@ def _get_day_slots_with_lessons(target_date):
         p_num = _extract_pair_num(raw)
         explicit_range = _extract_time_range(raw)
         if p_num in bell_by_num:
-            lbl, st, en, br_s, br_e = bell_by_num[p_num]
+            lbl, st, en, pauses = bell_by_num[p_num]
             start_m = _hm_to_min(st)
             end_m = _hm_to_min(en)
-            break_start_m = _hm_to_min(br_s)
-            break_end_m = _hm_to_min(br_e)
+            norm_pauses = [
+                (_hm_to_min(ps), _hm_to_min(pe), p_kind)
+                for ps, pe, p_kind in pauses
+            ]
         elif explicit_range:
             start_m, end_m = explicit_range
             lbl = raw.split(":")[0].strip() if ":" in raw else f"Позиция {idx + 1}"
-            break_start_m = None
-            break_end_m = None
+            norm_pauses = []
         else:
             start_m = 8 * 60 + 30 + idx * 100
             end_m = start_m + 45
             lbl = raw.split(":")[0].strip() if ":" in raw else f"Позиция {idx + 1}"
-            break_start_m = None
-            break_end_m = None
+            norm_pauses = []
 
         subj = parse_subject(raw) or raw.strip()
         parsed.append({
@@ -2824,8 +2869,7 @@ def _get_day_slots_with_lessons(target_date):
             "subject": subj,
             "start_m": start_m,
             "end_m": end_m,
-            "break_start_m": break_start_m,
-            "break_end_m": break_end_m,
+            "pauses": norm_pauses,
         })
     parsed.sort(key=lambda x: x["start_m"])
     return parsed
@@ -2863,29 +2907,25 @@ def build_widget_payload(now=None):
 
     if today_slots:
         active_slot = None
-        in_break_label = None
+        pause_info = None  # (pause_start_m, pause_end_m, pause_kind)
 
         for s in today_slots:
             if s["start_m"] <= now_m <= s["end_m"]:
-                if (
-                    s["break_start_m"] is not None
-                    and s["break_end_m"] is not None
-                    and s["break_start_m"] <= now_m < s["break_end_m"]
-                ):
-                    in_break_label = f"Перемена ({s['label']}) • до {_fmt_min(s['break_end_m'])}"
                 active_slot = s
+                for ps_m, pe_m, p_kind in s["pauses"]:
+                    if ps_m <= now_m < pe_m:
+                        pause_info = (ps_m, pe_m, p_kind)
+                        break
                 break
 
         upcoming_slots = [s for s in today_slots if s["start_m"] > now_m]
         next_slot = upcoming_slots[0] if upcoming_slots else None
 
-        if active_slot and in_break_label:
-            status = in_break_label
+        if active_slot and pause_info:
+            _, pe_m, p_kind = pause_info
+            status = f"{p_kind} ({active_slot['label']}) • до {_fmt_min(pe_m)}"
             current = "Окно / Перемена"
-            if next_slot:
-                next_str = f"Далее: {next_slot['subject']} в {_fmt_min(next_slot['start_m'])}"
-            else:
-                next_str = f"Далее: {active_slot['subject']} до {_fmt_min(active_slot['end_m'])}"
+            next_str = f"Далее: {active_slot['subject']} в {_fmt_min(pe_m)}"
             schedule_lines = [
                 f"{_fmt_min(s['start_m'])} — {s['subject']} ({s['label']})"
                 for s in upcoming_slots
@@ -2893,7 +2933,15 @@ def build_widget_payload(now=None):
         elif active_slot:
             status = f"Идёт {active_slot['label']} • до {_fmt_min(active_slot['end_m'])}"
             current = f"{active_slot['subject']} ({active_slot['label']})"
-            if next_slot:
+            # Проверяем, не ждёт ли впереди пауза внутри этой пары
+            next_pause = next(
+                ((ps_m, pe_m, p_kind) for ps_m, pe_m, p_kind in active_slot["pauses"] if ps_m > now_m),
+                None,
+            )
+            if next_pause:
+                ps_m, _, p_kind = next_pause
+                next_str = f"Далее: {p_kind.lower()} в {_fmt_min(ps_m)}"
+            elif next_slot:
                 next_str = f"Далее: {next_slot['subject']} в {_fmt_min(next_slot['start_m'])}"
             else:
                 next_str = "Далее: пар больше нет"
@@ -3014,7 +3062,7 @@ def widget_png():
 @app.route("/widget/update", methods=["POST"])
 def widget_update():
     if not _authorized_widget_write():
-        return jsonify({"status": "error", "message": "Неверный токен доступа"}), 403
+        return jsonify({"status": "error", "message": "Отказано в доступе"}), 403
     if rate_limited(f"wu:{request.remote_addr}", 30, 60):
         return jsonify({"status": "error", "message": "Слишком много запросов"}), 429
 
