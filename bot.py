@@ -6,8 +6,10 @@ import logging
 import os
 import re
 import sqlite3
+import sys
 import threading
 import time
+import traceback
 from collections import defaultdict, deque
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -88,29 +90,89 @@ def get_webapp_url():
 db_lock = Lock()
 
 
-# --- УВЕДОМЛЕНИЯ АДМИНИСТРАТОРАМ ---
+# --- УВЕДОМЛЕНИЯ АДМИНИСТРАТОРАМ В ЛС ---
 _alert_last_sent = {}
 _alert_lock = Lock()
 _ALERT_MAX_KEYS = 500
 
 
-def notify_admins(text, key=None):
-    text = str(text).replace(TOKEN, "***")
-    key = key or text[:80]
+def _can_send_alert(key):
     now = time.time()
     with _alert_lock:
         if now - _alert_last_sent.get(key, 0) < ALERT_COOLDOWN:
-            return
+            return False
         if len(_alert_last_sent) > _ALERT_MAX_KEYS:
             for k in [k for k, t in _alert_last_sent.items() if now - t > ALERT_COOLDOWN]:
                 del _alert_last_sent[k]
         _alert_last_sent[key] = now
+    return True
 
+
+def _send_dm_to_admins(html_text):
+    safe_html = str(html_text).replace(html.escape(TOKEN), "***").replace(TOKEN, "***")
     for admin_id in ADMINS:
         try:
-            bot.send_message(admin_id, text[:3900])
+            bot.send_message(admin_id, safe_html[:4000], parse_mode="HTML")
         except Exception as e:
-            log.warning("Не удалось отправить уведомление админу %s: %s", admin_id, e)
+            log.warning("Не удалось отправить уведомление админу %s в ЛС: %s", admin_id, e)
+
+
+def notify_admins(text, key=None):
+    raw = str(text).replace(TOKEN, "***")
+    alert_key = key or f"msg:{raw[:80]}"
+    if not _can_send_alert(alert_key):
+        return
+    formatted = f"⚠️ <b>Уведомление бота</b>\n\n{html.escape(raw[:3800])}"
+    _send_dm_to_admins(formatted)
+
+
+def notify_admins_crash(context_title, exc_type, exc_value, exc_tb, key=None):
+    exc_name = getattr(exc_type, "__name__", str(exc_type))
+    alert_key = key or f"crash:{context_title}:{exc_name}"
+    if not _can_send_alert(alert_key):
+        return
+    tb_text = "".join(traceback.format_exception(exc_type, exc_value, exc_tb)) if exc_tb else ""
+    tb_tail = tb_text[-1700:] if len(tb_text) > 1700 else tb_text
+    report = (
+        f"🚨 <b>Падение / ошибка бота: {html.escape(str(context_title))}</b>\n"
+        f"<b>Тип:</b> <code>{html.escape(str(exc_name))}</code>\n"
+        f"<b>Ошибка:</b> {html.escape(str(exc_value))}"
+    )
+    if tb_tail.strip():
+        report += f"\n\n<pre>{html.escape(tb_tail)}</pre>"
+    _send_dm_to_admins(report)
+
+
+def _on_sys_excepthook(exc_type, exc_value, exc_tb):
+    if issubclass(exc_type, KeyboardInterrupt):
+        sys.__excepthook__(exc_type, exc_value, exc_tb)
+        return
+    log.critical("Необработанное исключение в основном потоке", exc_info=(exc_type, exc_value, exc_tb))
+    notify_admins_crash("MainThread", exc_type, exc_value, exc_tb, key="main_crash")
+    sys.__excepthook__(exc_type, exc_value, exc_tb)
+
+
+def _on_thread_excepthook(args):
+    if issubclass(args.exc_type, SystemExit):
+        return
+    thread_name = args.thread.name if args.thread else "BackgroundThread"
+    log.error(
+        "Необработанное исключение в потоке %s",
+        thread_name,
+        exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
+    )
+    notify_admins_crash(
+        thread_name,
+        args.exc_type,
+        args.exc_value,
+        args.exc_traceback,
+        key=f"thread:{thread_name}",
+    )
+
+
+sys.excepthook = _on_sys_excepthook
+if hasattr(threading, "excepthook"):
+    threading.excepthook = _on_thread_excepthook
 
 
 @contextmanager
@@ -826,7 +888,7 @@ HTML_TEMPLATE = r"""
                 <div class="sec-title">Домашнее задание</div>
                 <div class="row2">
                     <button class="btn btn-block" onclick="openHwWizard()">Записать ДЗ</button>
-                    <button class="btn btn-danger hidden" id="btn-del-hw" onclick="openDeleteHwModal()">Удалить</button>
+                    <button class="btn btn-danger" id="btn-del-hw" onclick="onDeleteHwButtonClick()">Удалить</button>
                 </div>
             </div>
             <div id="homework-container" class="stack" style="margin-top:14px"></div>
@@ -835,7 +897,7 @@ HTML_TEMPLATE = r"""
         <section id="tab-news" class="hidden">
             <div class="glass card">
                 <div class="sec-title">Объявления</div>
-                <button id="news-admin-btn" class="btn btn-block hidden" onclick="openNewsComposer()">Написать объявление</button>
+                <button id="news-compose-btn" class="btn btn-block" onclick="openNewsComposer()">Написать объявление</button>
             </div>
             <div id="news-container" class="stack" style="margin-top:14px"></div>
         </section>
@@ -1067,6 +1129,10 @@ HTML_TEMPLATE = r"""
             closeSheet('denied-sheet');
         }
 
+        function isAdmin() {
+            return Boolean(appData && appData.is_admin);
+        }
+
         function moveInd(segId) {
             const seg = document.getElementById(segId);
             if (!seg) return;
@@ -1266,12 +1332,8 @@ HTML_TEMPLATE = r"""
                     appData = data;
                     if (data.is_admin) {
                         document.getElementById('admin-badge').classList.remove('hidden');
-                        document.getElementById('btn-del-hw').classList.remove('hidden');
-                        document.getElementById('news-admin-btn').classList.remove('hidden');
                     } else {
                         document.getElementById('admin-badge').classList.add('hidden');
-                        document.getElementById('btn-del-hw').classList.add('hidden');
-                        document.getElementById('news-admin-btn').classList.add('hidden');
                     }
                     renderGreeting();
                     renderCountdown();
@@ -1341,7 +1403,7 @@ HTML_TEMPLATE = r"""
         }
 
         function onEditButtonClick(dayName) {
-            if (!appData || !appData.is_admin) {
+            if (!isAdmin()) {
                 openDeniedModal();
                 return;
             }
@@ -1368,7 +1430,7 @@ HTML_TEMPLATE = r"""
         function closeDayHwModal() { closeSheet('day-sheet'); }
 
         function openEditModal(dayName) {
-            if (!appData || !appData.is_admin) {
+            if (!isAdmin()) {
                 openDeniedModal();
                 return;
             }
@@ -1556,6 +1618,14 @@ HTML_TEMPLATE = r"""
             `).join('');
         }
 
+        function onDeleteHwButtonClick() {
+            if (!isAdmin()) {
+                openDeniedModal();
+                return;
+            }
+            openDeleteHwModal();
+        }
+
         function openDeleteHwModal() {
             if (!appData) return;
             const list = document.getElementById('del-hw-list');
@@ -1576,6 +1646,10 @@ HTML_TEMPLATE = r"""
         function closeDeleteHwModal() { closeSheet('del-sheet'); }
 
         function deleteHomework(id) {
+            if (!isAdmin()) {
+                openDeniedModal();
+                return;
+            }
             if (!confirm('Удалить это ДЗ?')) return;
             fetch('/api/homework/delete', {
                 method: 'POST',
@@ -1730,7 +1804,7 @@ HTML_TEMPLATE = r"""
                     <div class="shine"></div>
                     <div class="dhead" style="margin-bottom:8px">
                         <span class="tag">${esc(n.date_key || n.created_at)}</span>
-                        ${appData.is_admin ? `<button class="btn btn-danger btn-sm" onclick="deleteNews(${Number(n.id)})">Удалить</button>` : ''}
+                        <button class="btn btn-danger btn-sm" onclick="onDeleteNewsButtonClick(${Number(n.id)})">Удалить</button>
                     </div>
                     <div class="hw-task">${esc(n.text)}</div>
                     <div class="hw-author">Опубликовал: ${esc(n.author)}</div>
@@ -1777,7 +1851,19 @@ HTML_TEMPLATE = r"""
             });
         }
 
+        function onDeleteNewsButtonClick(id) {
+            if (!isAdmin()) {
+                openDeniedModal();
+                return;
+            }
+            deleteNews(id);
+        }
+
         function deleteNews(id) {
+            if (!isAdmin()) {
+                openDeniedModal();
+                return;
+            }
             if (!confirm('Удалить объявление?')) return;
             fetch('/api/announcements/delete', {
                 method: 'POST',
@@ -1890,8 +1976,12 @@ def handle_web_exception(e):
     if isinstance(e, HTTPException):
         return e
     log.exception("Ошибка веб-сервера на %s", request.path)
-    notify_admins(
-        f"🔥 Ошибка в веб-части бота\nМаршрут: {request.path}\n{type(e).__name__}: {e}",
+    exc_type, exc_value, exc_tb = sys.exc_info()
+    notify_admins_crash(
+        f"Flask {request.path}",
+        exc_type or type(e),
+        exc_value or e,
+        exc_tb,
         key=f"web:{type(e).__name__}:{request.path}",
     )
     return jsonify({"status": "error", "message": "Внутренняя ошибка сервера"}), 500
@@ -1964,47 +2054,47 @@ SCHEDULE = {
     "Понедельник": [
         [
             "1 пара (08.30-10.10): Химия",
-            "2 пара (10.20-12.00): Математика",
-            "3 пара (12.40-14.30): Бел. яз.",
+            "2 пара (10.20-12.00): Матем",
+            "3 пара (12.40-14.30): Бел. яз",
             "7 урок (14.30-15.15): Воспит. час",
         ],
         [
             "1 пара (08.30-10.10): Химия",
-            "2 пара (10.20-12.00): Математика",
-            "3 пара (12.40-14.30): Бел. яз.",
+            "2 пара (10.20-12.00): Матем",
+            "3 пара (12.40-14.30): Бел. яз",
             "7 урок (14.30-15.15): Воспит. час",
         ],
     ],
     "Вторник": [
         [
             "1 пара (08.30-10.10): Биология",
-            "2 пара (10.20-12.00): Рус. лит.",
+            "2 пара (10.20-12.00): Рус. лит",
             "3 пара (12.40-14.30): Физика",
             "4 пара (14.40-16.20): МП",
         ],
         [
             "1 пара (08.30-10.10): Биология",
-            "2 пара (10.20-12.00): Рус. лит.",
+            "2 пара (10.20-12.00): Рус. лит",
             "3 пара (12.40-14.30): Физика",
             "4 пара (14.40-16.20): МП",
         ],
     ],
     "Среда": [
         [
-            "1 пара (08.30-10.10): Математика",
-            "2 пара (10.20-12.00): Бел. лит.",
+            "1 пара (08.30-10.10): Матем",
+            "2 пара (10.20-12.00): Бел. лит",
             "3 пара (12.40-14.30): География",
         ],
         [
-            "1 пара (08.30-10.10): Математика",
-            "2 пара (10.20-12.00): Бел. лит.",
+            "1 пара (08.30-10.10): Матем",
+            "2 пара (10.20-12.00): Бел. лит",
             "3 пара (12.40-14.30): География",
-            "4 пара (14.40-16.20): Информ.",
+            "4 пара (14.40-16.20): Информ",
         ],
     ],
     "Четверг": [
         [
-            "1 пара (08.30-10.10): Математика",
+            "1 пара (08.30-10.10): Матем",
             "2 пара (10.20-12.00): Биология",
             "3 пара (12.40-14.30): Физра",
             "7 урок (14.30-15.15): Инфочас",
@@ -2012,7 +2102,7 @@ SCHEDULE = {
         ],
         [
             "1 пара (08.30-10.10): Физика",
-            "2 пара (10.20-12.00): История Беларуси",
+            "2 пара (10.20-12.00): Ист.бел",
             "3 пара (12.40-14.30): Физра",
             "7 урок (14.30-15.15): Инфочас",
             "8,9 урок (15.25-17.05): ДП",
@@ -2020,24 +2110,24 @@ SCHEDULE = {
     ],
     "Пятница": [
         [
-            "1 пара (08.30-10.10): Рус. яз.",
-            "2 пара (10.20-12.00): Математика",
-            "3 пара (12.40-14.30): Информ.",
+            "1 пара (08.30-10.10): Рус. яз",
+            "2 пара (10.20-12.00): Матем",
+            "3 пара (12.40-14.30): Информ",
         ],
         [
-            "1 пара (08.30-10.10): Рус. яз.",
-            "2 пара (10.20-12.00): Математика",
-            "3 пара (12.40-14.30): Информ.",
+            "1 пара (08.30-10.10): Рус. яз",
+            "2 пара (10.20-12.00): Матем",
+            "3 пара (12.40-14.30): Информ",
         ],
     ],
     "Суббота": [
         [
-            "1 пара (08.30-10.10): История Беларуси",
+            "1 пара (08.30-10.10): Ист.бел",
             "2 пара (10.20-12.00): Химия",
             "3 пара (12.20-14.00): География",
         ],
         [
-            "1 пара (08.30-10.10): История Беларуси",
+            "1 пара (08.30-10.10): Ист.бел",
             "2 пара (10.20-12.00): Химия",
             "3 пара (12.20-14.00): Физра",
         ],
@@ -2058,19 +2148,19 @@ DAYS_ORDER = [
 # --- КАНОНИЧНЫЕ ПРЕДМЕТЫ И СИНОНИМЫ ---
 CANONICAL_SUBJECTS = [
     "Химия",
-    "Математика",
-    "Бел. яз.",
+    "Матем",
+    "Бел. яз",
     "Биология",
-    "Рус. лит.",
+    "Рус. лит",
     "Физика",
     "МП",
-    "Бел. лит.",
+    "Бел. лит",
     "География",
-    "Информ.",
+    "Информ",
     "Физра",
     "Инфочас",
     "ДП",
-    "История Беларуси",
+    "Ист.бел",
     "Воспит. час",
     "Воспитательный час",
 ]
@@ -2082,36 +2172,36 @@ SUBJECT_ALIASES = {
     "химичка": "Химия",
     "химии": "Химия",
     "по химии": "Химия",
-    "математика": "Математика",
-    "матем": "Математика",
-    "матем.": "Математика",
-    "мат": "Математика",
-    "мат.": "Математика",
-    "матеша": "Математика",
-    "алгебра": "Математика",
-    "геометрия": "Математика",
-    "бел. яз.": "Бел. яз.",
-    "бел. яз": "Бел. яз.",
-    "бел яз.": "Бел. яз.",
-    "бел яз": "Бел. яз.",
-    "беляз": "Бел. яз.",
-    "белорусский": "Бел. яз.",
-    "белорусский язык": "Бел. яз.",
-    "бел мова": "Бел. яз.",
-    "беларуская мова": "Бел. яз.",
+    "матем": "Матем",
+    "матем.": "Матем",
+    "математика": "Матем",
+    "мат": "Матем",
+    "мат.": "Матем",
+    "матеша": "Матем",
+    "алгебра": "Матем",
+    "геометрия": "Матем",
+    "бел. яз": "Бел. яз",
+    "бел. яз.": "Бел. яз",
+    "бел яз": "Бел. яз",
+    "бел яз.": "Бел. яз",
+    "беляз": "Бел. яз",
+    "белорусский": "Бел. яз",
+    "белорусский язык": "Бел. яз",
+    "бел мова": "Бел. яз",
+    "беларуская мова": "Бел. яз",
     "биология": "Биология",
     "био": "Биология",
     "био.": "Биология",
     "биол": "Биология",
     "биол.": "Биология",
     "биологичка": "Биология",
-    "рус. лит.": "Рус. лит.",
-    "рус. лит": "Рус. лит.",
-    "рус лит.": "Рус. лит.",
-    "рус лит": "Рус. лит.",
-    "руслит": "Рус. лит.",
-    "русская литература": "Рус. лит.",
-    "рус литра": "Рус. лит.",
+    "рус. лит": "Рус. лит",
+    "рус. лит.": "Рус. лит",
+    "рус лит": "Рус. лит",
+    "рус лит.": "Рус. лит",
+    "руслит": "Рус. лит",
+    "русская литература": "Рус. лит",
+    "рус литра": "Рус. лит",
     "физика": "Физика",
     "физ": "Физика",
     "физ.": "Физика",
@@ -2123,26 +2213,26 @@ SUBJECT_ALIASES = {
     "мед. подготовка": "МП",
     "медицинская подготовка": "МП",
     "медицина": "МП",
-    "бел. лит.": "Бел. лит.",
-    "бел. лит": "Бел. лит.",
-    "бел лит.": "Бел. лит.",
-    "бел лит": "Бел. лит.",
-    "беллит": "Бел. лит.",
-    "белорусская литература": "Бел. лит.",
-    "беларуская литаратура": "Бел. лит.",
-    "бел литра": "Бел. лит.",
+    "бел. лит": "Бел. лит",
+    "бел. лит.": "Бел. лит",
+    "бел лит": "Бел. лит",
+    "бел лит.": "Бел. лит",
+    "беллит": "Бел. лит",
+    "белорусская литература": "Бел. лит",
+    "беларуская литаратура": "Бел. лит",
+    "бел литра": "Бел. лит",
     "география": "География",
     "гео": "География",
     "гео.": "География",
     "геогр": "География",
     "геогр.": "География",
     "географичка": "География",
-    "информ.": "Информ.",
-    "информ": "Информ.",
-    "информатика": "Информ.",
-    "инфа": "Информ.",
-    "инф": "Информ.",
-    "инф.": "Информ.",
+    "информ": "Информ",
+    "информ.": "Информ",
+    "информатика": "Информ",
+    "инфа": "Информ",
+    "инф": "Информ",
+    "инф.": "Информ",
     "физра": "Физра",
     "физ-ра": "Физра",
     "физ ра": "Физра",
@@ -2158,15 +2248,17 @@ SUBJECT_ALIASES = {
     "допризывная": "ДП",
     "допризывная подготовка": "ДП",
     "дп подготовка": "ДП",
-    "история беларуси": "История Беларуси",
-    "история": "История Беларуси",
-    "ист. бел.": "История Беларуси",
-    "ист. бел": "История Беларуси",
-    "ист бел.": "История Беларуси",
-    "ист бел": "История Беларуси",
-    "истбел": "История Беларуси",
-    "история рб": "История Беларуси",
-    "ист": "История Беларуси",
+    "ист.бел": "Ист.бел",
+    "ист.бел.": "Ист.бел",
+    "ист. бел": "Ист.бел",
+    "ист. бел.": "Ист.бел",
+    "ист бел": "Ист.бел",
+    "ист бел.": "Ист.бел",
+    "истбел": "Ист.бел",
+    "история беларуси": "Ист.бел",
+    "история": "Ист.бел",
+    "история рб": "Ист.бел",
+    "ист": "Ист.бел",
     "воспит. час": "Воспит. час",
     "воспит час": "Воспит. час",
     "воспит.": "Воспит. час",
@@ -2262,7 +2354,9 @@ def init_db():
             ):
                 if day in SCHEDULE:
                     try:
-                        SCHEDULE[day][wt] = json.loads(lessons)
+                        raw_list = json.loads(lessons)
+                        if isinstance(raw_list, list):
+                            SCHEDULE[day][wt] = [_normalize_lesson_line(x) or x for x in raw_list]
                     except (ValueError, TypeError) as e:
                         log.error("Не удалось загрузить правку расписания %s/%s: %s", day, wt, e)
 
@@ -2466,9 +2560,7 @@ def delete_homework():
 
 @app.route("/api/announcements", methods=["POST"])
 def add_announcement():
-    user_id, first_name, last_name = get_request_user()
-    if user_id not in ADMINS:
-        return jsonify({"status": "error", "message": "Отказано в доступе"}), 403
+    _, first_name, last_name = get_request_user()
 
     data = json_body()
     text = str_field(data, "text", 1000, required=True)
@@ -2666,7 +2758,8 @@ def homework_cleaner():
             purge_old_homework()
         except Exception as e:
             log.error("Ошибка очистки старых ДЗ: %s", e, exc_info=True)
-            notify_admins(f"⚠️ Ошибка homework_cleaner: {type(e).__name__}: {e}", key="cleaner_err")
+            exc_type, exc_value, exc_tb = sys.exc_info()
+            notify_admins_crash("homework_cleaner", exc_type or type(e), exc_value or e, exc_tb, key="cleaner_err")
 
 
 def daily_scheduler():
@@ -2689,7 +2782,8 @@ def daily_scheduler():
                     set_meta("ann_notified_slot", slot)
         except Exception as e:
             log.error("Ошибка в планировщике: %s", e, exc_info=True)
-            notify_admins(f"⚠️ Ошибка daily_scheduler: {type(e).__name__}: {e}", key="scheduler_err")
+            exc_type, exc_value, exc_tb = sys.exc_info()
+            notify_admins_crash("daily_scheduler", exc_type or type(e), exc_value or e, exc_tb, key="scheduler_err")
         time.sleep(60)
 
 
@@ -2777,6 +2871,8 @@ def on_text(message):
             send_safe(message.chat.id, "Мини-приложение группы:", get_group_inline())
     except Exception as e:
         log.error("Ошибка обработки кнопки: %s", e, exc_info=True)
+        exc_type, exc_value, exc_tb = sys.exc_info()
+        notify_admins_crash("on_text", exc_type or type(e), exc_value or e, exc_tb, key="on_text_err")
 
 
 # --- ИНТЕГРАЦИЯ С МОБИЛЬНЫМ ВИДЖЕТОМ / PWA ---
@@ -3385,7 +3481,8 @@ def run_polling_loop():
             )
         except Exception as e:
             log.error("Ошибка infinity_polling: %s", e, exc_info=True)
-            notify_admins(f"⚠️ Ошибка polling, перезапуск через 5 сек:\n{type(e).__name__}: {e}", key="polling_err")
+            exc_type, exc_value, exc_tb = sys.exc_info()
+            notify_admins_crash("polling_loop", exc_type or type(e), exc_value or e, exc_tb, key="polling_err")
             time.sleep(5)
 
 
@@ -3399,12 +3496,17 @@ def start_background_workers():
         if _bg_started:
             return
         _bg_started = True
-    threading.Thread(target=run_flask, daemon=True).start()
-    threading.Thread(target=homework_cleaner, daemon=True).start()
-    threading.Thread(target=daily_scheduler, daemon=True).start()
+    threading.Thread(target=run_flask, name="FlaskThread", daemon=True).start()
+    threading.Thread(target=homework_cleaner, name="HomeworkCleanerThread", daemon=True).start()
+    threading.Thread(target=daily_scheduler, name="DailySchedulerThread", daemon=True).start()
 
 
 if __name__ == "__main__":
-    start_background_workers()
-    run_polling_loop()
-    
+    try:
+        start_background_workers()
+        run_polling_loop()
+    except Exception as e:
+        exc_type, exc_value, exc_tb = sys.exc_info()
+        log.critical("Критическое падение бота: %s", e, exc_info=True)
+        notify_admins_crash("MainEntrypoint", exc_type or type(e), exc_value or e, exc_tb, key="entrypoint_crash")
+        raise
