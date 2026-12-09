@@ -1,3 +1,6 @@
+Вывел весь обновлённый `bot.py` целиком — со всеми предыдущими изменениями (утренняя рассылка в группы в 07:30 только в дни с парами, с учётом выходных/переносов РБ и каникул с `19.01` + 2 недели) и оформлением вкладки **Объявления** в стиле **Домашки** (весь текст внутри сохранён без изменений).
+
+```python
 import hashlib
 import hmac
 import html
@@ -897,7 +900,10 @@ HTML_TEMPLATE = r"""
         <section id="tab-news" class="hidden">
             <div class="glass card">
                 <div class="sec-title">Объявления</div>
-                <button id="news-compose-btn" class="btn btn-block" onclick="openNewsComposer()">Написать объявление</button>
+                <div class="row2">
+                    <button id="news-compose-btn" class="btn btn-block" onclick="openNewsComposer()">Написать объявление</button>
+                    <button class="btn btn-danger" id="btn-del-news" onclick="onDeleteNewsButtonClick()">Удалить</button>
+                </div>
             </div>
             <div id="news-container" class="stack" style="margin-top:14px"></div>
         </section>
@@ -960,6 +966,15 @@ HTML_TEMPLATE = r"""
             <button class="sh-close" onclick="closeDeleteHwModal()">✕</button>
         </div>
         <div id="del-hw-list" class="stack-sm"></div>
+    </div>
+
+    <div id="del-news-sheet" class="sheet glass">
+        <div class="handle"></div>
+        <div class="sh-title">
+            <span>Удалить объявление</span>
+            <button class="sh-close" onclick="closeDeleteNewsModal()">✕</button>
+        </div>
+        <div id="del-news-list" class="stack-sm"></div>
     </div>
 
     <div id="day-sheet" class="sheet glass">
@@ -1802,12 +1817,12 @@ HTML_TEMPLATE = r"""
             container.innerHTML = list.map((n, i) => `
                 <div class="glass card hw-item tilt ${animate ? 'enter' : ''}" style="${animate ? `animation-delay:${i * 40}ms` : ''}">
                     <div class="shine"></div>
-                    <div class="dhead" style="margin-bottom:8px">
-                        <span class="tag">${esc(n.date_key || n.created_at)}</span>
-                        <button class="btn btn-danger btn-sm" onclick="onDeleteNewsButtonClick(${Number(n.id)})">Удалить</button>
+                    <div class="dhead" style="margin-bottom:0">
+                        <span class="hw-subj">${esc(n.date_key || n.created_at)}</span>
+                        <span class="tag">${esc(n.created_at || n.date_key || '')}</span>
                     </div>
                     <div class="hw-task">${esc(n.text)}</div>
-                    <div class="hw-author">Опубликовал: ${esc(n.author)}</div>
+                    <div class="hw-author">${esc(n.author)}</div>
                 </div>
             `).join('');
         }
@@ -1851,13 +1866,33 @@ HTML_TEMPLATE = r"""
             });
         }
 
-        function onDeleteNewsButtonClick(id) {
+        function onDeleteNewsButtonClick() {
             if (!isAdmin()) {
                 openDeniedModal();
                 return;
             }
-            deleteNews(id);
+            openDeleteNewsModal();
         }
+
+        function openDeleteNewsModal() {
+            if (!appData) return;
+            const list = document.getElementById('del-news-list');
+            const items = appData.announcements || [];
+            list.innerHTML = items.length
+                ? items.map(n => `
+                    <div class="lesson-row">
+                        <div style="flex:1;min-width:0">
+                            <div style="font-size:14px;font-weight:700">${esc(n.date_key || n.created_at || 'Объявление')} <span class="muted small">· ${esc(n.author || '')}</span></div>
+                            <div class="muted small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(n.text)}</div>
+                        </div>
+                        <button type="button" data-del-news="${Number(n.id)}" class="btn btn-danger btn-sm">Удалить</button>
+                    </div>
+                `).join('')
+                : '<div class="empty" style="text-align:center;padding:20px 0">Объявлений пока нет</div>';
+            openSheet('del-news-sheet');
+        }
+
+        function closeDeleteNewsModal() { closeSheet('del-news-sheet'); }
 
         function deleteNews(id) {
             if (!isAdmin()) {
@@ -1872,7 +1907,7 @@ HTML_TEMPLATE = r"""
             }).then(res => res.json()).then(data => {
                 if (data.status === 'success') {
                     haptic('success');
-                    loadData();
+                    loadData().then(openDeleteNewsModal);
                 } else {
                     haptic('error');
                     alert('Ошибка: ' + (data.message || 'Не удалось удалить'));
@@ -1888,6 +1923,10 @@ HTML_TEMPLATE = r"""
             document.getElementById('del-hw-list').addEventListener('click', e => {
                 const btn = e.target.closest('button[data-del]');
                 if (btn) deleteHomework(Number(btn.dataset.del));
+            });
+            document.getElementById('del-news-list').addEventListener('click', e => {
+                const btn = e.target.closest('button[data-del-news]');
+                if (btn) deleteNews(Number(btn.dataset.delNews));
             });
             document.getElementById('hw-calendar').addEventListener('click', e => {
                 const nav = e.target.closest('[data-nav]');
@@ -2145,6 +2184,54 @@ DAYS_ORDER = [
     "Воскресенье",
 ]
 
+# --- КАЛЕНДАРЬ ВЫХОДНЫХ, ПЕРЕНОСОВ И КАНИКУЛ РБ ДЛЯ КОЛЛЕДЖА ---
+# Фиксированные нерабочие праздничные дни РБ (MMDD)
+BY_FIXED_HOLIDAYS_MMDD = {
+    (1, 1),    # Новый год
+    (1, 2),    # Новый год
+    (1, 7),    # Православное Рождество
+    (3, 8),    # День женщин
+    (5, 1),    # Праздник труда
+    (5, 9),    # День Победы
+    (7, 3),    # День Независимости РБ
+    (11, 7),   # День Октябрьской революции
+    (12, 25),  # Католическое Рождество
+}
+
+# Подвижные праздники / переносы рабочих дней по датам (YYYY-MM-DD)
+BY_MOVABLE_HOLIDAYS = {
+    date(2026, 4, 21),  # Радуница (2026)
+    date(2026, 4, 20),  # Перенесённый выходной с субботы 25.04.2026
+    date(2027, 5, 10),  # Перенесённый выходной с субботы 08.05.2027
+    date(2027, 5, 11),  # Радуница (2027)
+}
+
+# Отработочные/учебные дни, которые по календарю переносов являются рабочими
+BY_WORKING_OVERRIDES = {
+    date(2026, 4, 25),  # Суббота за понедельник 20.04.2026
+    date(2027, 5, 8),   # Суббота за понедельник 10.05.2027
+}
+
+
+def is_winter_vacation_window(target_date: date) -> bool:
+    # Каникулы с 19.01 + 2 недели (с 19.01 включительно по 01.02 включительно)
+    start = date(target_date.year, 1, 19)
+    end_exclusive = start + timedelta(weeks=2)
+    return start <= target_date < end_exclusive
+
+
+def is_by_college_non_working_day(target_date: date) -> bool:
+    if is_winter_vacation_window(target_date):
+        return True
+    if target_date in BY_WORKING_OVERRIDES:
+        return False
+    if target_date in BY_MOVABLE_HOLIDAYS:
+        return True
+    if (target_date.month, target_date.day) in BY_FIXED_HOLIDAYS_MMDD:
+        return True
+    return False
+
+
 # --- КАНОНИЧНЫЕ ПРЕДМЕТЫ И СИНОНИМЫ ---
 CANONICAL_SUBJECTS = [
     "Химия",
@@ -2263,7 +2350,6 @@ SUBJECT_ALIASES = {
     "воспит. час": "Воспит час",
     "воспит час.": "Воспит час",
     "воспит. час.": "Воспит час",
-    "воспит час": "Воспит час",
     "воспит.": "Воспит час",
     "воспитательный час": "Воспитательный час",
     "классный час": "Воспит час",
@@ -2447,6 +2533,8 @@ def get_week_schedule_data(base_date, shift_weeks=0):
 
 
 def get_day_schedule_for_date(target_date):
+    if is_by_college_non_working_day(target_date):
+        return []
     day_name = DAYS_ORDER[target_date.weekday()]
     with db_lock:
         return list(SCHEDULE.get(day_name, [[], []])[get_week_type(target_date)])
@@ -2725,11 +2813,17 @@ def _deliver(chat_id, text, markup=None):
     return False
 
 
-def send_schedule_to_groups():
-    text = format_day(get_now().date(), "Сегодня")
+def send_schedule_to_groups(target_date=None, only_if_has_lessons=True):
+    today = target_date or get_now().date()
+    lessons = get_day_schedule_for_date(today)
+    if only_if_has_lessons and not lessons:
+        log.info("На %s пар нет / выходной / каникулы — утренняя рассылка в группы пропущена", today.isoformat())
+        return False
+    text = format_day(today, "Сегодня")
     for chat_id in get_chats():
         _deliver(chat_id, text, get_group_keyboard())
         time.sleep(0.05)
+    return True
 
 
 def send_announcement_to_groups(text, date_key):
@@ -2769,12 +2863,16 @@ def daily_scheduler():
     while True:
         try:
             now = get_now()
-            today_iso = now.date().isoformat()
+            today = now.date()
+            today_iso = today.isoformat()
 
-            if now.weekday() != 6 and now.hour == 7 and now.minute >= 30:
+            if now.hour == 7 and 30 <= now.minute <= 35:
                 if get_meta("daily_sent") != today_iso:
-                    log.info("Отправка утреннего расписания в %s", now.strftime("%Y-%m-%d %H:%M:%S"))
-                    send_schedule_to_groups()
+                    if get_day_schedule_for_date(today):
+                        log.info("Отправка утреннего расписания в группы в %s", now.strftime("%Y-%m-%d %H:%M:%S"))
+                        send_schedule_to_groups(today, only_if_has_lessons=True)
+                    else:
+                        log.info("Сегодня (%s) пар нет / выходной / каникулы — утренняя рассылка пропущена", today_iso)
                     set_meta("daily_sent", today_iso)
 
             if now.hour in (12, 18) and now.minute < 30:
@@ -2818,7 +2916,7 @@ def cmd_sendtoday(message):
     if message.from_user.id not in ADMINS:
         send_safe(message.chat.id, "У вас нет прав администратора.")
         return
-    send_schedule_to_groups()
+    send_schedule_to_groups(only_if_has_lessons=False)
     send_safe(message.chat.id, "Расписание отправлено в группы.")
 
 
@@ -2929,6 +3027,8 @@ def _extract_time_range(lesson_str):
 
 
 def _get_day_slots_with_lessons(target_date):
+    if is_by_college_non_working_day(target_date):
+        return []
     wd = target_date.weekday()
     if wd == 6:
         return []
@@ -2972,7 +3072,7 @@ def _get_day_slots_with_lessons(target_date):
     return parsed
 
 
-def _find_next_school_day(start_after_date, max_days=14):
+def _find_next_school_day(start_after_date, max_days=21):
     for offset in range(1, max_days + 1):
         cand = start_after_date + timedelta(days=offset)
         slots = _get_day_slots_with_lessons(cand)
@@ -3513,3 +3613,5 @@ if __name__ == "__main__":
         log.critical("Критическое падение бота: %s", e, exc_info=True)
         notify_admins_crash("MainEntrypoint", exc_type or type(e), exc_value or e, exc_tb, key="entrypoint_crash")
         raise
+
+```
