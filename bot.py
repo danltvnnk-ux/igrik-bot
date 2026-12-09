@@ -3610,5 +3610,3 @@ if __name__ == "__main__":
         log.critical("Критическое падение бота: %s", e, exc_info=True)
         notify_admins_crash("MainEntrypoint", exc_type or type(e), exc_value or e, exc_tb, key="entrypoint_crash")
         raise
-
-```
