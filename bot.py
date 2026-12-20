@@ -384,25 +384,6 @@ HTML_TEMPLATE = r"""
             box-shadow: 0 8px 18px -10px rgba(224, 160, 106, 0.9);
         }
 
-        .countdown {
-            display: flex;
-            align-items: center;
-            gap: 14px;
-            padding: 14px 16px;
-            margin-bottom: 14px;
-            border-radius: 20px;
-        }
-        .cd-num {
-            font-size: 28px;
-            font-weight: 800;
-            color: var(--latte);
-            font-variant-numeric: tabular-nums;
-            min-width: 56px;
-            text-align: center;
-        }
-        .cd-txt { font-size: 13px; color: var(--text-2); line-height: 1.35; }
-        .cd-txt b { color: var(--text); font-weight: 700; display: block; font-size: 14px; }
-
         .seg {
             position: relative;
             display: flex;
@@ -965,8 +946,6 @@ HTML_TEMPLATE = r"""
         </header>
         <div id="greeting" class="greet"></div>
 
-        <div id="countdown" class="glass countdown hidden"></div>
-
         <div id="seg-main" class="seg glass">
             <span class="seg-ind"></span>
             <button class="on" data-tab="schedule" onclick="switchTab('schedule')">Расписание</button>
@@ -1408,59 +1387,6 @@ HTML_TEMPLATE = r"""
             document.getElementById('greeting').textContent = name ? `${g}, ${name} 👋` : `${g} 👋`;
         }
 
-        function plural(n, one, few, many) {
-            const a = Math.abs(n) % 100;
-            const b = a % 10;
-            if (a > 10 && a < 20) return many;
-            if (b > 1 && b < 5) return few;
-            if (b === 1) return one;
-            return many;
-        }
-        function dayWord(n) { return plural(n, 'день', 'дня', 'дней'); }
-
-        function renderCountdown() {
-            const el = document.getElementById('countdown');
-            if (!appData || !appData.today_date) { el.classList.add('hidden'); return; }
-            const p = parseIso(appData.today_date);
-            const today = new Date(p.y, p.m, p.d);
-            const y = p.y;
-            const diff = (to) => Math.round((to - today) / 86400000);
-            const mkDate = (yy, mm, dd) => new Date(yy, mm, dd);
-
-            const mo = p.m;
-            const d = p.d;
-            let num = null, title = '', sub = '';
-
-            if (mo === 0 && d <= 18) {
-                num = diff(mkDate(y, 0, 19));
-                title = 'До зимних каникул';
-                sub = 'Старт 19 января';
-            } else if ((mo === 0 && d >= 19) || (mo === 1 && d <= 1)) {
-                num = diff(mkDate(y, 1, 2));
-                title = 'Зимние каникулы';
-                sub = 'До учёбы 2 февраля';
-            } else if ((mo === 1 && d >= 2) || (mo >= 2 && mo <= 4) || (mo === 5)) {
-                num = diff(mkDate(y, 6, 1));
-                title = 'До летних каникул';
-                sub = 'Старт 1 июля';
-            } else if (mo === 11) {
-                num = diff(mkDate(y + 1, 0, 19));
-                title = 'До зимних каникул';
-                sub = 'Старт 19 января';
-            } else {
-                el.classList.add('hidden');
-                return;
-            }
-
-            const isVacation = title === 'Зимние каникулы';
-            const value = isVacation ? diff(mkDate(y, 1, 2)) : num;
-            el.innerHTML = `
-                <div class="cd-num">${value}</div>
-                <div class="cd-txt"><b>${title}</b>${sub} · ${dayWord(value)}</div>
-            `;
-            el.classList.remove('hidden');
-        }
-
         function skeletons(n) {
             return Array.from({ length: n }, () => '<div class="skel"></div>').join('');
         }
@@ -1486,7 +1412,6 @@ HTML_TEMPLATE = r"""
                         document.getElementById('admin-badge').classList.add('hidden');
                     }
                     renderGreeting();
-                    renderCountdown();
                     renderSchedule(first);
                     renderHomework(first);
                     renderNews(first);
@@ -2258,7 +2183,6 @@ HTML_TEMPLATE = r"""
                 moveInd('seg-week');
             });
             loadData();
-            setInterval(renderCountdown, 60 * 60 * 1000);
         });
     </script>
 </body>
