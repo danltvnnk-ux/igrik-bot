@@ -563,11 +563,13 @@ HTML_TEMPLATE = r"""
             color: #fff;
             background: linear-gradient(135deg, var(--caramel-1), var(--caramel-2));
             box-shadow: 0 12px 26px -14px rgba(224, 160, 106, 0.9);
-            transition: transform 0.2s var(--ease), filter 0.2s;
+            transition: transform 0.2s var(--ease), filter 0.2s, opacity 0.2s;
         }
         .btn:hover { filter: brightness(1.06); }
         .btn:active { transform: scale(0.97); }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
         .btn-sm { padding: 8px 12px; font-size: 12.5px; border-radius: 12px; }
+        .btn-xs { padding: 6px 10px; font-size: 12px; border-radius: 10px; }
         .btn-ghost {
             background: rgba(255, 255, 255, 0.06);
             color: var(--latte);
@@ -602,14 +604,14 @@ HTML_TEMPLATE = r"""
             overflow-y: auto;
             padding: 10px 18px calc(20px + env(safe-area-inset-bottom, 0px));
             border-radius: 28px 28px 0 0;
-            background: linear-gradient(180deg, rgba(44, 34, 27, 0.86), rgba(18, 14, 11, 0.94));
+            background: linear-gradient(180deg, rgba(44, 34, 27, 0.9), rgba(18, 14, 11, 0.96));
             -webkit-backdrop-filter: blur(22px) saturate(160%);
             backdrop-filter: blur(22px) saturate(160%);
             border: 1px solid rgba(233, 201, 164, 0.14);
             border-bottom: 0;
             box-shadow: 0 -24px 60px -20px rgba(0, 0, 0, 0.9);
             transform: translateY(104%);
-            transition: transform 0.6s var(--ease);
+            transition: transform 0.55s var(--ease);
             max-width: 460px;
             margin: 0 auto;
         }
@@ -630,7 +632,7 @@ HTML_TEMPLATE = r"""
             margin-bottom: 14px;
             gap: 8px;
         }
-        .sh-left { display: flex; align-items: center; gap: 8px; }
+        .sh-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
         .sh-close, .sh-back {
             width: 34px;
             height: 34px;
@@ -663,7 +665,7 @@ HTML_TEMPLATE = r"""
         textarea.input { resize: vertical; }
         .input-sm { padding: 10px 12px; font-size: 14px; }
 
-        .subj-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-height: 60vh; overflow-y: auto; padding-right: 2px; }
+        .subj-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-height: 52vh; overflow-y: auto; padding-right: 2px; }
         .subj {
             padding: 14px 8px;
             border-radius: 16px;
@@ -677,7 +679,7 @@ HTML_TEMPLATE = r"""
             transition: transform 0.2s var(--ease), border-color 0.25s, background 0.25s;
         }
         .subj:active { transform: scale(0.95); }
-        .subj:hover { border-color: rgba(224, 160, 106, 0.6); background: rgba(224, 160, 106, 0.08); }
+        .subj:hover, .subj.active { border-color: rgba(224, 160, 106, 0.7); background: rgba(224, 160, 106, 0.14); color: #FFF6EC; }
 
         .cal {
             padding: 14px;
@@ -744,6 +746,97 @@ HTML_TEMPLATE = r"""
             background: var(--latte);
         }
 
+        /* Карточки редактирования дня (iOS-стиль в родной палитре) */
+        .edit-card {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            padding: 13px 14px;
+            border-radius: 18px;
+            background: rgba(10, 8, 7, 0.52);
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            transition: border-color 0.25s var(--ease), background 0.25s var(--ease), opacity 0.25s var(--ease);
+        }
+        .edit-card.is-changed {
+            border-color: rgba(224, 160, 106, 0.55);
+            background: rgba(224, 160, 106, 0.08);
+        }
+        .edit-card.is-canceled {
+            border-color: rgba(242, 160, 154, 0.35);
+            background: rgba(120, 30, 30, 0.16);
+        }
+        .edit-card.is-new {
+            border-color: rgba(233, 201, 164, 0.55);
+            background: rgba(233, 201, 164, 0.08);
+        }
+        .edit-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+        }
+        .edit-slot {
+            font-size: 11px;
+            font-weight: 800;
+            color: var(--caramel-1);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+        }
+        .edit-pill {
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            padding: 3px 8px;
+            border-radius: 999px;
+            background: rgba(224, 160, 106, 0.18);
+            color: var(--latte);
+            border: 1px solid rgba(224, 160, 106, 0.4);
+        }
+        .edit-pill.cancel {
+            background: rgba(120, 30, 30, 0.4);
+            color: #F2A09A;
+            border-color: rgba(242, 160, 154, 0.3);
+        }
+        .edit-subj {
+            font-size: 16px;
+            font-weight: 800;
+            color: var(--text);
+            line-height: 1.25;
+        }
+        .edit-card.is-canceled .edit-subj {
+            text-decoration: line-through;
+            color: var(--text-3);
+        }
+        .edit-diff {
+            font-size: 12px;
+            color: var(--text-2);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .edit-diff .old { text-decoration: line-through; color: var(--text-3); }
+        .edit-diff .new { color: var(--latte); font-weight: 700; }
+        .edit-actions {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .edit-actions .btn { flex: 1; min-width: 90px; }
+
+        .diff-summary {
+            padding: 12px 14px;
+            border-radius: 16px;
+            background: rgba(224, 160, 106, 0.09);
+            border: 1px solid rgba(224, 160, 106, 0.28);
+            font-size: 12.5px;
+            color: var(--text-2);
+            line-height: 1.45;
+        }
+        .diff-summary b { color: var(--latte); }
+        .diff-list { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; }
+
         .lesson-row {
             display: flex;
             align-items: center;
@@ -753,28 +846,10 @@ HTML_TEMPLATE = r"""
             background: rgba(10, 8, 7, 0.5);
             border: 1px solid rgba(255, 255, 255, 0.06);
         }
-        .lesson-row .lbl {
-            font-size: 10px;
-            color: var(--text-3);
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-        }
-        .del-row {
-            width: 36px;
-            height: 36px;
-            flex-shrink: 0;
-            border-radius: 12px;
-            border: 0;
-            background: rgba(120, 30, 30, 0.35);
-            color: #F2A09A;
-            font-size: 13px;
-            cursor: pointer;
-        }
         .add-toggle {
             width: 100%;
             background: transparent;
-            border: 1px dashed rgba(224, 160, 106, 0.4);
+            border: 1px dashed rgba(224, 160, 106, 0.45);
             color: var(--latte);
             font: inherit;
             font-size: 14px;
@@ -782,15 +857,17 @@ HTML_TEMPLATE = r"""
             padding: 13px;
             border-radius: 15px;
             cursor: pointer;
+            transition: background 0.2s, border-color 0.2s;
         }
+        .add-toggle:active { transform: scale(0.98); background: rgba(224, 160, 106, 0.08); }
         .add-panel {
             display: none;
             flex-direction: column;
             gap: 12px;
             padding: 14px;
             border-radius: 18px;
-            background: rgba(10, 8, 7, 0.5);
-            border: 1px solid rgba(255, 255, 255, 0.07);
+            background: rgba(10, 8, 7, 0.55);
+            border: 1px solid rgba(255, 255, 255, 0.08);
         }
         .add-panel.open { display: flex; }
         .mini-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -839,6 +916,29 @@ HTML_TEMPLATE = r"""
             color: var(--text-3);
             font-size: 14px;
         }
+
+        .toast {
+            position: fixed;
+            left: 50%;
+            bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+            transform: translate(-50%, 16px);
+            z-index: 90;
+            max-width: 90vw;
+            padding: 11px 16px;
+            border-radius: 999px;
+            background: rgba(34, 25, 19, 0.96);
+            border: 1px solid rgba(233, 201, 164, 0.35);
+            color: var(--text);
+            font-size: 13px;
+            font-weight: 700;
+            box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.85);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.28s var(--ease), transform 0.28s var(--ease);
+            white-space: nowrap;
+        }
+        .toast.show { opacity: 1; transform: translate(-50%, 0); }
+        .toast.err { border-color: rgba(242, 160, 154, 0.45); color: #FFD6D3; }
 
         .denied-box {
             padding: 16px;
@@ -906,6 +1006,7 @@ HTML_TEMPLATE = r"""
         </section>
     </div>
 
+    <div id="toast" class="toast"></div>
     <div id="bd" class="sheet-bd" onclick="closeAllSheets()"></div>
 
     <div id="denied-sheet" class="sheet glass">
@@ -987,10 +1088,14 @@ HTML_TEMPLATE = r"""
     <div id="edit-sheet" class="sheet glass">
         <div class="handle"></div>
         <div class="sh-title">
-            <span id="modal-title">Редактирование дня</span>
+            <div class="sh-left">
+                <button id="edit-back" class="sh-back hidden" onclick="showEditListView()">←</button>
+                <span id="modal-title">Редактирование дня</span>
+            </div>
             <button class="sh-close" onclick="closeEditModal()">✕</button>
         </div>
-        <div class="stack-sm">
+
+        <div id="edit-view-list" class="stack-sm">
             <div id="modal-lessons-container" class="stack-sm"></div>
 
             <button type="button" id="add-toggle" class="add-toggle" onclick="toggleAddPanel()">+ Добавить пару / урок</button>
@@ -1005,15 +1110,23 @@ HTML_TEMPLATE = r"""
                     <input id="custom-label" type="text" placeholder="Название, например: 8 урок" class="input input-sm">
                     <input id="custom-time" type="text" placeholder="Время, например: 15.25-16.10" class="input input-sm">
                 </div>
-                <input id="new-subject" list="subject-options" type="text" placeholder="Предмет (например: матем, медподготовка)" class="input input-sm">
+                <input id="new-subject" list="subject-options" type="text" placeholder="Предмет (например: Матем, МП)" class="input input-sm">
                 <datalist id="subject-options"></datalist>
-                <button type="button" class="btn btn-block btn-sm" onclick="confirmAddLesson()">Добавить в расписание</button>
+                <button type="button" class="btn btn-block btn-sm" onclick="confirmAddLesson()">Добавить в день</button>
             </div>
 
-            <div class="row2" style="margin-top:6px">
-                <button class="btn btn-ghost btn-block" onclick="closeEditModal()">Отмена</button>
-                <button class="btn btn-block" onclick="saveDaySchedule()">Сохранить</button>
+            <div id="edit-diff-summary" class="diff-summary hidden"></div>
+
+            <div class="row2" style="margin-top:4px">
+                <button type="button" id="btn-reset-day" class="btn btn-ghost btn-sm hidden" onclick="resetAllEdits()">Сбросить</button>
+                <button type="button" id="btn-save-day" class="btn btn-block" onclick="saveDaySchedule()">Сохранить</button>
             </div>
+        </div>
+
+        <div id="edit-view-picker" class="hidden stack-sm">
+            <div class="muted small" id="picker-subtitle"></div>
+            <input id="picker-search" type="text" class="input input-sm" placeholder="Поиск предмета..." oninput="renderPickerSubjects()">
+            <div id="picker-subjects" class="subj-grid"></div>
         </div>
     </div>
 
@@ -1029,25 +1142,41 @@ HTML_TEMPLATE = r"""
         let activeTab = 'schedule';
         let activeWeekType = 'current';
         let editingDay = null;
+        let originalEditingLessons = [];
         let currentEditingLessons = [];
+        let pickerTargetIndex = null;
+        let isSavingSchedule = false;
         let addState = { kind: 'pair', slot: 0 };
         let hw = { subject: null, date: null, view: null };
         let scrolledToToday = false;
         let lastTilt = null;
+        let toastTimer = null;
 
-        const PAIR_SLOTS = [
+        const WEEKDAY_PAIR_SLOTS = [
             { label: '1 пара', time: '08.30-10.10' },
             { label: '2 пара', time: '10.20-12.00' },
-            { label: '3 пара', time: '12.40-14.30' },
-            { label: '4 пара', time: '14.40-16.20' },
-            { label: '5 пара', time: '16.30-18.10' },
-            { label: '6 пара', time: '18.20-20.00' }
+            { label: '3 пара', time: '12.40-14.20' },
+            { label: '4 пара', time: '14.30-16.10' },
+            { label: '5 пара', time: '16.20-18.00' },
+            { label: '6 пара', time: '18.10-19.50' },
+            { label: '7 пара', time: '20.00-21.40' }
+        ];
+        const SATURDAY_PAIR_SLOTS = [
+            { label: '1 пара', time: '08.30-10.10' },
+            { label: '2 пара', time: '10.20-12.00' },
+            { label: '3 пара', time: '13.15-14.00' },
+            { label: '4 пара', time: '14.10-15.50' },
+            { label: '5 пара', time: '16.00-17.40' }
         ];
         const LESSON_SLOTS = [
             { label: '7 урок', time: '14.30-15.15' },
             { label: '8,9 урок', time: '15.25-17.05' },
             { label: 'Другой урок', time: '', custom: true }
         ];
+
+        function pairSlotsForDay(dayName) {
+            return dayName === 'Суббота' ? SATURDAY_PAIR_SLOTS : WEEKDAY_PAIR_SLOTS;
+        }
 
         const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
         const MONTHS_GEN = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
@@ -1074,6 +1203,15 @@ HTML_TEMPLATE = r"""
         }
         function subjectLessonDates(subject) {
             return (appData && appData.subject_dates && appData.subject_dates[subject]) || [];
+        }
+
+        function showToast(msg, isError) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.classList.toggle('err', Boolean(isError));
+            el.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
         }
 
         function parseLesson(s) {
@@ -1131,6 +1269,7 @@ HTML_TEMPLATE = r"""
             document.getElementById('bd').classList.remove('open');
             document.body.classList.remove('sheet-open');
             editingDay = null;
+            pickerTargetIndex = null;
         }
 
         function openDeniedModal() {
@@ -1441,6 +1580,7 @@ HTML_TEMPLATE = r"""
 
         function closeDayHwModal() { closeSheet('day-sheet'); }
 
+        // --- РЕДАКТИРОВАНИЕ ДНЯ В СТИЛЕ iOS ---
         function openEditModal(dayName) {
             if (!isAdmin()) {
                 openDeniedModal();
@@ -1449,12 +1589,20 @@ HTML_TEMPLATE = r"""
             editingDay = dayName;
             const schedule = activeWeekType === 'current' ? appData.current_week : appData.next_week;
             const dayObj = schedule.find(d => d.day === dayName);
-            currentEditingLessons = dayObj ? dayObj.lessons.map(parseLesson) : [];
+            originalEditingLessons = dayObj ? dayObj.lessons.map(parseLesson) : [];
+            currentEditingLessons = originalEditingLessons.map(l => ({
+                ...l,
+                origSubject: l.subject,
+                canceled: false,
+                isNew: false
+            }));
 
-            document.getElementById('modal-title').innerText = `${dayName} · ${activeWeekType === 'current' ? 'Текущая' : 'Следующая'}`;
+            const weekLabel = activeWeekType === 'current' ? 'Эта неделя' : 'Следующая';
+            document.getElementById('modal-title').innerText = `${dayName} · ${weekLabel}`;
             document.getElementById('subject-options').innerHTML =
                 (appData.subjects || []).map(s => `<option value="${esc(s)}"></option>`).join('');
 
+            showEditListView();
             closeAddPanel();
             renderModalLessons();
             openSheet('edit-sheet');
@@ -1463,42 +1611,184 @@ HTML_TEMPLATE = r"""
         function closeEditModal() {
             closeSheet('edit-sheet');
             editingDay = null;
+            pickerTargetIndex = null;
         }
 
-        function syncFromInputs() {
-            document.querySelectorAll('#modal-lessons-container input[data-index]').forEach(inp => {
-                const i = Number(inp.dataset.index);
-                if (currentEditingLessons[i]) currentEditingLessons[i].subject = inp.value;
+        function showEditListView() {
+            pickerTargetIndex = null;
+            document.getElementById('edit-back').classList.add('hidden');
+            document.getElementById('edit-view-list').classList.remove('hidden');
+            document.getElementById('edit-view-picker').classList.add('hidden');
+            const weekLabel = activeWeekType === 'current' ? 'Эта неделя' : 'Следующая';
+            document.getElementById('modal-title').innerText = `${editingDay || ''} · ${weekLabel}`;
+        }
+
+        function openSubjectPicker(index) {
+            pickerTargetIndex = index;
+            const l = currentEditingLessons[index];
+            if (!l) return;
+            document.getElementById('edit-back').classList.remove('hidden');
+            document.getElementById('edit-view-list').classList.add('hidden');
+            document.getElementById('edit-view-picker').classList.remove('hidden');
+            document.getElementById('modal-title').innerText = 'Заменить предмет';
+            document.getElementById('picker-subtitle').textContent =
+                `${l.label}${l.time ? ' · ' + l.time : ''} — сейчас: ${l.subject}`;
+            const search = document.getElementById('picker-search');
+            search.value = '';
+            renderPickerSubjects();
+            setTimeout(() => search.focus(), 180);
+        }
+
+        function renderPickerSubjects() {
+            const q = (document.getElementById('picker-search').value || '').trim().toLowerCase();
+            const current = pickerTargetIndex !== null && currentEditingLessons[pickerTargetIndex]
+                ? currentEditingLessons[pickerTargetIndex].subject
+                : '';
+            const items = (appData.subjects || []).filter(s => !q || s.toLowerCase().includes(q));
+            const box = document.getElementById('picker-subjects');
+            if (!items.length) {
+                box.innerHTML = '<div class="muted small" style="grid-column:1/-1;text-align:center;padding:18px 0">Ничего не найдено</div>';
+                return;
+            }
+            box.innerHTML = items.map(s => `
+                <button type="button" data-pick-subj="${esc(s)}" class="subj ${s === current ? 'active' : ''}">${esc(s)}</button>
+            `).join('');
+        }
+
+        function applyPickedSubject(subject) {
+            if (pickerTargetIndex === null || !currentEditingLessons[pickerTargetIndex]) return;
+            const l = currentEditingLessons[pickerTargetIndex];
+            l.subject = subject;
+            l.canceled = false;
+            haptic('selection');
+            showEditListView();
+            renderModalLessons();
+        }
+
+        function toggleCancelLesson(index) {
+            const l = currentEditingLessons[index];
+            if (!l) return;
+            if (l.isNew) {
+                currentEditingLessons.splice(index, 1);
+            } else {
+                l.canceled = !l.canceled;
+            }
+            haptic('light');
+            renderModalLessons();
+        }
+
+        function revertLesson(index) {
+            const l = currentEditingLessons[index];
+            if (!l) return;
+            if (l.isNew) {
+                currentEditingLessons.splice(index, 1);
+            } else {
+                l.subject = l.origSubject;
+                l.canceled = false;
+            }
+            haptic('selection');
+            renderModalLessons();
+        }
+
+        function resetAllEdits() {
+            currentEditingLessons = originalEditingLessons.map(l => ({
+                ...l,
+                origSubject: l.subject,
+                canceled: false,
+                isNew: false
+            }));
+            haptic('warning');
+            renderModalLessons();
+            showToast('Правки сброшены');
+        }
+
+        function getEditChanges() {
+            const changes = [];
+            currentEditingLessons.forEach(l => {
+                if (l.isNew) {
+                    changes.push(`+ ${l.label}: ${l.subject}`);
+                } else if (l.canceled) {
+                    changes.push(`✕ ${l.label}: ${l.origSubject} → отмена`);
+                } else if (l.subject !== l.origSubject) {
+                    changes.push(`↻ ${l.label}: ${l.origSubject} → ${l.subject}`);
+                }
             });
+            return changes;
         }
 
         function renderModalLessons() {
             const container = document.getElementById('modal-lessons-container');
             if (currentEditingLessons.length === 0) {
                 container.innerHTML = '<div class="empty" style="text-align:center;padding:14px 0">Пар нет</div>';
-                return;
+            } else {
+                container.innerHTML = currentEditingLessons.map((l, i) => {
+                    const isReplaced = !l.isNew && !l.canceled && l.subject !== l.origSubject;
+                    const cls = ['edit-card'];
+                    if (l.canceled) cls.push('is-canceled');
+                    else if (l.isNew) cls.push('is-new');
+                    else if (isReplaced) cls.push('is-changed');
+
+                    let pill = '';
+                    if (l.canceled) pill = '<span class="edit-pill cancel">Отменено</span>';
+                    else if (l.isNew) pill = '<span class="edit-pill">Новая</span>';
+                    else if (isReplaced) pill = '<span class="edit-pill">Замена</span>';
+
+                    const diff = isReplaced
+                        ? `<div class="edit-diff"><span class="old">${esc(l.origSubject)}</span><span>→</span><span class="new">${esc(l.subject)}</span></div>`
+                        : '';
+
+                    const revertBtn = (isReplaced || l.canceled)
+                        ? `<button type="button" class="btn btn-ghost btn-xs" onclick="revertLesson(${i})">Вернуть</button>`
+                        : '';
+
+                    const cancelLabel = l.isNew ? 'Убрать' : (l.canceled ? 'Восстановить' : 'Отменить');
+                    const cancelBtnClass = l.canceled ? 'btn-ghost' : 'btn-danger';
+
+                    return `
+                    <div class="${cls.join(' ')}">
+                        <div class="edit-top">
+                            <span class="edit-slot">${esc(l.label)}${l.time ? ' · ' + esc(l.time) : ''}</span>
+                            ${pill}
+                        </div>
+                        <div class="edit-subj">${esc(l.subject)}</div>
+                        ${diff}
+                        <div class="edit-actions">
+                            <button type="button" class="btn btn-ghost btn-xs" onclick="openSubjectPicker(${i})">Заменить</button>
+                            <button type="button" class="btn ${cancelBtnClass} btn-xs" onclick="toggleCancelLesson(${i})">${cancelLabel}</button>
+                            ${revertBtn}
+                        </div>
+                    </div>`;
+                }).join('');
             }
-            container.innerHTML = currentEditingLessons.map((l, i) => `
-                <div class="lesson-row">
-                    <div style="flex:1;min-width:0">
-                        <div class="lbl">${esc(l.label)}${l.time ? ' · ' + esc(l.time) : ''}</div>
-                        <input type="text" data-index="${i}" value="${esc(l.subject)}" class="input input-sm" style="margin-top:6px">
-                    </div>
-                    <button type="button" class="del-row" onclick="removeLesson(${i})" title="Удалить">✕</button>
-                </div>
-            `).join('');
+
+            const changes = getEditChanges();
+            const summary = document.getElementById('edit-diff-summary');
+            const resetBtn = document.getElementById('btn-reset-day');
+            const saveBtn = document.getElementById('btn-save-day');
+
+            if (changes.length > 0) {
+                summary.innerHTML = `<b>Изменено: ${changes.length}</b><div class="diff-list">${changes.map(c => `<div>${esc(c)}</div>`).join('')}</div>`;
+                summary.classList.remove('hidden');
+                resetBtn.classList.remove('hidden');
+                saveBtn.textContent = `Сохранить (${changes.length})`;
+            } else {
+                summary.classList.add('hidden');
+                resetBtn.classList.add('hidden');
+                saveBtn.textContent = 'Сохранить';
+            }
         }
 
-        function removeLesson(index) {
-            syncFromInputs();
-            currentEditingLessons.splice(index, 1);
-            renderModalLessons();
+        function suggestNextSlotIndex(slots) {
+            const used = new Set(currentEditingLessons.filter(l => !l.canceled).map(l => l.label));
+            const idx = slots.findIndex(s => !s.custom && !used.has(s.label));
+            return idx >= 0 ? idx : 0;
         }
 
         function toggleAddPanel() {
             const panel = document.getElementById('add-panel');
             if (!panel.classList.contains('open')) {
-                addState = { kind: 'pair', slot: 0 };
+                const slots = pairSlotsForDay(editingDay);
+                addState = { kind: 'pair', slot: suggestNextSlotIndex(slots) };
                 panel.classList.add('open');
                 renderAddPanel();
             } else {
@@ -1511,7 +1801,8 @@ HTML_TEMPLATE = r"""
         }
 
         function setLessonKind(kind) {
-            addState = { kind, slot: 0 };
+            const slots = kind === 'pair' ? pairSlotsForDay(editingDay) : LESSON_SLOTS;
+            addState = { kind, slot: suggestNextSlotIndex(slots) };
             renderAddPanel();
         }
 
@@ -1519,7 +1810,7 @@ HTML_TEMPLATE = r"""
             document.getElementById('kind-pair').classList.toggle('on', addState.kind === 'pair');
             document.getElementById('kind-lesson').classList.toggle('on', addState.kind === 'lesson');
 
-            const slots = addState.kind === 'pair' ? PAIR_SLOTS : LESSON_SLOTS;
+            const slots = addState.kind === 'pair' ? pairSlotsForDay(editingDay) : LESSON_SLOTS;
             document.getElementById('slot-list').innerHTML = slots.map((s, i) => `
                 <button type="button" data-slot="${i}" class="slot ${i === addState.slot ? 'on' : ''}" onclick="pickSlot(${i})">
                     ${esc(s.label)}${s.time ? '<small>' + esc(s.time) + '</small>' : ''}
@@ -1536,8 +1827,7 @@ HTML_TEMPLATE = r"""
         }
 
         function confirmAddLesson() {
-            syncFromInputs();
-            const slots = addState.kind === 'pair' ? PAIR_SLOTS : LESSON_SLOTS;
+            const slots = addState.kind === 'pair' ? pairSlotsForDay(editingDay) : LESSON_SLOTS;
             const slot = slots[addState.slot];
 
             let label = slot.label;
@@ -1547,7 +1837,7 @@ HTML_TEMPLATE = r"""
                 time = document.getElementById('custom-time').value.trim();
                 if (!label) {
                     haptic('warning');
-                    alert('Введите название урока, например: 8 урок');
+                    showToast('Введите название урока', true);
                     return;
                 }
             }
@@ -1555,30 +1845,36 @@ HTML_TEMPLATE = r"""
             const subject = document.getElementById('new-subject').value.trim();
             if (!subject) {
                 haptic('warning');
-                alert('Введите название предмета');
+                showToast('Введите название предмета', true);
                 return;
             }
 
-            currentEditingLessons.push({ label, time, subject });
+            currentEditingLessons.push({ label, time, subject, origSubject: subject, canceled: false, isNew: true });
+            currentEditingLessons.sort((a, b) => startMin(a.time) - startMin(b.time));
             document.getElementById('new-subject').value = '';
             document.getElementById('custom-label').value = '';
             document.getElementById('custom-time').value = '';
             closeAddPanel();
             renderModalLessons();
+            showToast(`Добавлено: ${label}`);
         }
 
         function saveDaySchedule() {
-            if (!editingDay) return;
-            syncFromInputs();
+            if (!editingDay || isSavingSchedule) return;
 
             const items = currentEditingLessons
-                .filter(l => l.subject && l.subject.trim())
+                .filter(l => !l.canceled && l.subject && l.subject.trim())
                 .map(l => ({ ...l, subject: l.subject.trim() }));
             items.sort((a, b) => startMin(a.time) - startMin(b.time));
             const formattedLessons = items.map(formatLesson);
 
             const schedule = activeWeekType === 'current' ? appData.current_week : appData.next_week;
             const weekTypeNum = schedule[0].week_type;
+
+            isSavingSchedule = true;
+            const saveBtn = document.getElementById('btn-save-day');
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Сохраняю...';
 
             fetch('/api/schedule', {
                 method: 'POST',
@@ -1592,11 +1888,18 @@ HTML_TEMPLATE = r"""
                 if (data.status === 'success') {
                     haptic('success');
                     closeEditModal();
+                    showToast('Расписание обновлено');
                     loadData();
                 } else {
                     haptic('error');
-                    alert('Ошибка: ' + (data.message || 'Не удалось сохранить'));
+                    showToast(data.message || 'Не удалось сохранить', true);
                 }
+            }).catch(() => {
+                haptic('error');
+                showToast('Ошибка соединения', true);
+            }).finally(() => {
+                isSavingSchedule = false;
+                saveBtn.disabled = false;
             });
         }
 
@@ -1670,10 +1973,11 @@ HTML_TEMPLATE = r"""
             }).then(res => res.json()).then(data => {
                 if (data.status === 'success') {
                     haptic('success');
+                    showToast('ДЗ удалено');
                     loadData().then(openDeleteHwModal);
                 } else {
                     haptic('error');
-                    alert('Ошибка: ' + (data.message || 'Не удалось удалить'));
+                    showToast(data.message || 'Не удалось удалить', true);
                 }
             });
         }
@@ -1772,17 +2076,17 @@ HTML_TEMPLATE = r"""
 
             if (!hw.subject) {
                 haptic('warning');
-                alert('Выберите предмет');
+                showToast('Выберите предмет', true);
                 return;
             }
             if (!hw.date || hw.date < appData.today_date) {
                 haptic('warning');
-                alert('Нельзя записать ДЗ на прошедший день');
+                showToast('Нельзя записать ДЗ на прошедший день', true);
                 return;
             }
             if (!task) {
                 haptic('warning');
-                alert('Напишите, что задали');
+                showToast('Напишите, что задали', true);
                 return;
             }
 
@@ -1795,10 +2099,11 @@ HTML_TEMPLATE = r"""
                     haptic('success');
                     document.getElementById('hw-task').value = '';
                     closeHwWizard();
+                    showToast('ДЗ опубликовано');
                     loadData();
                 } else {
                     haptic('error');
-                    alert('Ошибка: ' + (data.message || 'Не удалось сохранить'));
+                    showToast(data.message || 'Не удалось сохранить', true);
                 }
             });
         }
@@ -1839,12 +2144,12 @@ HTML_TEMPLATE = r"""
             const dateKey = document.getElementById('news-date').value;
             if (!dateKey) {
                 haptic('warning');
-                alert('Укажите дату объявления');
+                showToast('Укажите дату объявления', true);
                 return;
             }
             if (!text) {
                 haptic('warning');
-                alert('Введите текст объявления');
+                showToast('Введите текст объявления', true);
                 return;
             }
             fetch('/api/announcements', {
@@ -1855,10 +2160,11 @@ HTML_TEMPLATE = r"""
                 if (data.status === 'success') {
                     haptic('success');
                     closeNewsComposer();
+                    showToast('Объявление опубликовано');
                     loadData();
                 } else {
                     haptic('error');
-                    alert('Ошибка: ' + (data.message || 'Не удалось опубликовать'));
+                    showToast(data.message || 'Не удалось опубликовать', true);
                 }
             });
         }
@@ -1904,10 +2210,11 @@ HTML_TEMPLATE = r"""
             }).then(res => res.json()).then(data => {
                 if (data.status === 'success') {
                     haptic('success');
+                    showToast('Объявление удалено');
                     loadData().then(openDeleteNewsModal);
                 } else {
                     haptic('error');
-                    alert('Ошибка: ' + (data.message || 'Не удалось удалить'));
+                    showToast(data.message || 'Не удалось удалить', true);
                 }
             });
         }
@@ -1916,6 +2223,10 @@ HTML_TEMPLATE = r"""
             document.getElementById('subject-list').addEventListener('click', e => {
                 const btn = e.target.closest('button[data-subject]');
                 if (btn) chooseSubject(btn.dataset.subject);
+            });
+            document.getElementById('picker-subjects').addEventListener('click', e => {
+                const btn = e.target.closest('button[data-pick-subj]');
+                if (btn) applyPickedSubject(btn.dataset.pickSubj);
             });
             document.getElementById('del-hw-list').addEventListener('click', e => {
                 const btn = e.target.closest('button[data-del]');
@@ -2091,13 +2402,13 @@ SCHEDULE = {
         [
             "1 пара (08.30-10.10): Химия",
             "2 пара (10.20-12.00): Матем",
-            "3 пара (12.40-14.30): Бел яз",
+            "3 пара (12.40-14.20): Бел яз",
             "7 урок (14.30-15.15): Воспит час",
         ],
         [
             "1 пара (08.30-10.10): Химия",
             "2 пара (10.20-12.00): Матем",
-            "3 пара (12.40-14.30): Бел яз",
+            "3 пара (12.40-14.20): Бел яз",
             "7 урок (14.30-15.15): Воспит час",
         ],
     ],
@@ -2105,41 +2416,41 @@ SCHEDULE = {
         [
             "1 пара (08.30-10.10): Биология",
             "2 пара (10.20-12.00): Рус лит",
-            "3 пара (12.40-14.30): Физика",
-            "4 пара (14.40-16.20): МП",
+            "3 пара (12.40-14.20): Физика",
+            "4 пара (14.30-16.10): МП",
         ],
         [
             "1 пара (08.30-10.10): Биология",
             "2 пара (10.20-12.00): Рус лит",
-            "3 пара (12.40-14.30): Физика",
-            "4 пара (14.40-16.20): МП",
+            "3 пара (12.40-14.20): Физика",
+            "4 пара (14.30-16.10): МП",
         ],
     ],
     "Среда": [
         [
             "1 пара (08.30-10.10): Матем",
             "2 пара (10.20-12.00): Бел лит",
-            "3 пара (12.40-14.30): География",
+            "3 пара (12.40-14.20): География",
         ],
         [
             "1 пара (08.30-10.10): Матем",
             "2 пара (10.20-12.00): Бел лит",
-            "3 пара (12.40-14.30): География",
-            "4 пара (14.40-16.20): Информ",
+            "3 пара (12.40-14.20): География",
+            "4 пара (14.30-16.10): Информ",
         ],
     ],
     "Четверг": [
         [
             "1 пара (08.30-10.10): Матем",
             "2 пара (10.20-12.00): Биология",
-            "3 пара (12.40-14.30): Физра",
+            "3 пара (12.40-14.20): Физра",
             "7 урок (14.30-15.15): Инфочас",
             "8,9 урок (15.25-17.05): ДП",
         ],
         [
             "1 пара (08.30-10.10): Физика",
             "2 пара (10.20-12.00): Ист бел",
-            "3 пара (12.40-14.30): Физра",
+            "3 пара (12.40-14.20): Физра",
             "7 урок (14.30-15.15): Инфочас",
             "8,9 урок (15.25-17.05): ДП",
         ],
@@ -2148,24 +2459,24 @@ SCHEDULE = {
         [
             "1 пара (08.30-10.10): Рус яз",
             "2 пара (10.20-12.00): Матем",
-            "3 пара (12.40-14.30): Информ",
+            "3 пара (12.40-14.20): Информ",
         ],
         [
             "1 пара (08.30-10.10): Рус яз",
             "2 пара (10.20-12.00): Матем",
-            "3 пара (12.40-14.30): Информ",
+            "3 пара (12.40-14.20): Информ",
         ],
     ],
     "Суббота": [
         [
             "1 пара (08.30-10.10): Ист бел",
             "2 пара (10.20-12.00): Химия",
-            "3 пара (12.20-14.00): География",
+            "3 пара (13.15-14.00): География",
         ],
         [
             "1 пара (08.30-10.10): Ист бел",
             "2 пара (10.20-12.00): Химия",
-            "3 пара (12.20-14.00): Физра",
+            "3 пара (13.15-14.00): Физра",
         ],
     ],
     "Воскресенье": [[], []],
@@ -2182,36 +2493,32 @@ DAYS_ORDER = [
 ]
 
 # --- КАЛЕНДАРЬ ВЫХОДНЫХ, ПЕРЕНОСОВ И КАНИКУЛ РБ ДЛЯ КОЛЛЕДЖА ---
-# Фиксированные нерабочие праздничные дни РБ (MMDD)
 BY_FIXED_HOLIDAYS_MMDD = {
-    (1, 1),    # Новый год
-    (1, 2),    # Новый год
-    (1, 7),    # Православное Рождество
-    (3, 8),    # День женщин
-    (5, 1),    # Праздник труда
-    (5, 9),    # День Победы
-    (7, 3),    # День Независимости РБ
-    (11, 7),   # День Октябрьской революции
-    (12, 25),  # Католическое Рождество
+    (1, 1),
+    (1, 2),
+    (1, 7),
+    (3, 8),
+    (5, 1),
+    (5, 9),
+    (7, 3),
+    (11, 7),
+    (12, 25),
 }
 
-# Подвижные праздники / переносы рабочих дней по датам (YYYY-MM-DD)
 BY_MOVABLE_HOLIDAYS = {
-    date(2026, 4, 21),  # Радуница (2026)
-    date(2026, 4, 20),  # Перенесённый выходной с субботы 25.04.2026
-    date(2027, 5, 10),  # Перенесённый выходной с субботы 08.05.2027
-    date(2027, 5, 11),  # Радуница (2027)
+    date(2026, 4, 21),
+    date(2026, 4, 20),
+    date(2027, 5, 10),
+    date(2027, 5, 11),
 }
 
-# Отработочные/учебные дни, которые по календарю переносов являются рабочими
 BY_WORKING_OVERRIDES = {
-    date(2026, 4, 25),  # Суббота за понедельник 20.04.2026
-    date(2027, 5, 8),   # Суббота за понедельник 10.05.2027
+    date(2026, 4, 25),
+    date(2027, 5, 8),
 }
 
 
 def is_winter_vacation_window(target_date: date) -> bool:
-    # Каникулы с 19.01 + 2 недели (с 19.01 включительно по 01.02 включительно)
     start = date(target_date.year, 1, 19)
     end_exclusive = start + timedelta(weeks=2)
     return start <= target_date < end_exclusive
@@ -2981,16 +3288,17 @@ WIDGET_TOKEN = (os.environ.get("WIDGET_TOKEN") or "").strip() or hashlib.sha256(
 WEEKDAY_BELL_SLOTS = [
     (1, "1 пара", (8, 30), (10, 10), [((9, 15), (9, 25), "Перемена")]),
     (2, "2 пара", (10, 20), (12, 0), [((11, 5), (11, 15), "Перемена")]),
-    (3, "3 пара", (12, 40), (14, 30), [((13, 25), (13, 45), "Обед")]),
-    (4, "4 пара", (14, 40), (16, 20), [((15, 25), (15, 35), "Перемена")]),
-    (5, "5 пара", (16, 30), (18, 10), [((17, 15), (17, 25), "Перемена")]),
-    (6, "6 пара", (18, 20), (20, 0), [((19, 5), (19, 15), "Перемена")]),
+    (3, "3 пара", (12, 40), (14, 20), [((13, 25), (13, 35), "Перемена")]),
+    (4, "4 пара", (14, 30), (16, 10), [((15, 15), (15, 25), "Перемена")]),
+    (5, "5 пара", (16, 20), (18, 0), [((17, 5), (17, 15), "Перемена")]),
+    (6, "6 пара", (18, 10), (19, 50), [((18, 55), (19, 5), "Перемена")]),
+    (7, "7 пара", (20, 0), (21, 40), [((20, 45), (20, 55), "Перемена")]),
 ]
 
 SATURDAY_BELL_SLOTS = [
     (1, "1 пара", (8, 30), (10, 10), [((9, 15), (9, 25), "Перемена")]),
     (2, "2 пара", (10, 20), (12, 0), [((11, 5), (11, 15), "Перемена")]),
-    (3, "3 пара", (12, 20), (14, 0), [((13, 5), (13, 15), "Перемена")]),
+    (3, "3 пара", (13, 15), (14, 0), []),
     (4, "4 пара", (14, 10), (15, 50), [((14, 55), (15, 5), "Перемена")]),
     (5, "5 пара", (16, 0), (17, 40), [((16, 45), (16, 55), "Перемена")]),
 ]
@@ -3086,7 +3394,7 @@ def build_widget_payload(now=None):
     wd = today.weekday()
 
     lunch_start_m = 12 * 60
-    lunch_end_m = (12 * 60 + 20) if wd == 5 else (12 * 60 + 40)
+    lunch_end_m = (13 * 60 + 5) if wd == 5 else (12 * 60 + 40)
 
     today_slots = _get_day_slots_with_lessons(today)
     day_name = DAYS_ORDER[wd]
@@ -3207,6 +3515,7 @@ def build_widget_payload(now=None):
             "week_type": get_week_type(active_date),
             "is_next_day": is_next_day,
             "lessons": slots_for_ui,
+            "subjects": get_subjects(),
         },
     }
 
@@ -3312,7 +3621,8 @@ def widget_update():
 
     if action == "add_lesson":
         label = str_field(data, "label", 60) or "1 пара"
-        time_rng = str_field(data, "time", 20) or "08.30-10.10"
+        default_time = "13.15-14.00" if day_name == "Суббота" else "08.30-10.10"
+        time_rng = str_field(data, "time", 20) or default_time
         if not LESSON_PREFIX_RE.match(label) or not TIME_RANGE_RE.match(time_rng):
             raise BadInput("Недопустимая метка или время")
         norm_subj = normalize_subject(str_field(data, "subject", 100))
@@ -3373,6 +3683,7 @@ WIDGET_PWA_HTML = r"""<!DOCTYPE html>
       --accent: #E0A06A;
       --accent-2: #A8683A;
       --danger: #e06c6c;
+      --ease: cubic-bezier(0.16, 1, 0.3, 1);
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
@@ -3412,7 +3723,7 @@ WIDGET_PWA_HTML = r"""<!DOCTYPE html>
       white-space: pre-line; font-size: 13.5px; line-height: 1.5; color: #EFE3D3;
       background: rgba(0,0,0,0.28); padding: 12px; border-radius: 14px;
     }
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
     .row:last-child { border-bottom: 0; }
     .row-info { min-width: 0; flex: 1; }
     .row-t { font-size: 12px; color: var(--accent); font-weight: 700; }
@@ -3423,6 +3734,26 @@ WIDGET_PWA_HTML = r"""<!DOCTYPE html>
       background: rgba(0,0,0,0.35); color: var(--text); font: inherit; font-size: 14px; margin-bottom: 8px;
     }
     .msg { font-size: 12.5px; color: #F3C48F; min-height: 18px; margin-top: 6px; }
+    .bd {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.5); opacity: 0; pointer-events: none;
+      transition: opacity 0.25s var(--ease); z-index: 40;
+    }
+    .bd.open { opacity: 1; pointer-events: auto; }
+    .sheet {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; max-width: 480px; margin: 0 auto;
+      background: rgba(28, 21, 17, 0.98); border: 1px solid var(--border); border-bottom: 0;
+      border-radius: 24px 24px 0 0; padding: 14px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+      transform: translateY(104%); transition: transform 0.35s var(--ease); max-height: 80vh; overflow-y: auto;
+    }
+    .sheet.open { transform: translateY(0); }
+    .handle { width: 38px; height: 4px; border-radius: 9px; background: rgba(255,255,255,0.2); margin: 0 auto 12px; }
+    .sh-head { display: flex; justify-content: space-between; align-items: center; font-weight: 800; margin-bottom: 10px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .chip {
+      padding: 12px 8px; border-radius: 13px; border: 1px solid var(--border);
+      background: rgba(255,255,255,0.05); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer;
+    }
+    .chip.on { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; }
   </style>
 </head>
 <body>
@@ -3447,13 +3778,26 @@ WIDGET_PWA_HTML = r"""<!DOCTYPE html>
   <div class="card">
     <div style="font-weight:800;margin-bottom:8px">Быстрое редактирование дня</div>
     <div id="lessons-editor"></div>
-    <div style="margin-top:10px">
-      <input id="add-label" class="inp" placeholder="Метка, например: 3 пара" />
-      <input id="add-time" class="inp" placeholder="Время, например: 12.40-14.30" />
-      <input id="add-subj" class="inp" placeholder="Предмет (например: матем, медподготовка)" />
-      <button class="btn" style="width:100%" onclick="addLesson()">+ Добавить пару в этот день</button>
-    </div>
+    <button class="btn" style="width:100%;margin-top:12px" onclick="openAddSheet()">+ Добавить пару в этот день</button>
     <div id="sync-msg" class="msg"></div>
+  </div>
+
+  <div id="bd" class="bd" onclick="closeSheets()"></div>
+
+  <div id="replace-sheet" class="sheet">
+    <div class="handle"></div>
+    <div class="sh-head"><span id="rep-title">Заменить пару</span><button class="btn btn-ghost" onclick="closeSheets()">✕</button></div>
+    <input id="rep-search" class="inp" placeholder="Поиск предмета..." oninput="renderRepSubjects()" />
+    <div id="rep-grid" class="grid"></div>
+  </div>
+
+  <div id="add-sheet" class="sheet">
+    <div class="handle"></div>
+    <div class="sh-head"><span>Добавить пару</span><button class="btn btn-ghost" onclick="closeSheets()">✕</button></div>
+    <div id="add-slots" class="grid" style="margin-bottom:10px"></div>
+    <input id="add-subj" class="inp" list="w-subjects" placeholder="Предмет (например: Матем, МП)" />
+    <datalist id="w-subjects"></datalist>
+    <button class="btn" style="width:100%" onclick="submitAddLesson()">Добавить</button>
   </div>
 
   <script>
@@ -3464,13 +3808,42 @@ WIDGET_PWA_HTML = r"""<!DOCTYPE html>
       history.replaceState(null, '', location.pathname);
     }
 
+    const WK_SLOTS = [
+      { label: '1 пара', time: '08.30-10.10' },
+      { label: '2 пара', time: '10.20-12.00' },
+      { label: '3 пара', time: '12.40-14.20' },
+      { label: '4 пара', time: '14.30-16.10' },
+      { label: '5 пара', time: '16.20-18.00' },
+      { label: '6 пара', time: '18.10-19.50' },
+      { label: '7 пара', time: '20.00-21.40' }
+    ];
+    const SAT_SLOTS = [
+      { label: '1 пара', time: '08.30-10.10' },
+      { label: '2 пара', time: '10.20-12.00' },
+      { label: '3 пара', time: '13.15-14.00' },
+      { label: '4 пара', time: '14.10-15.50' },
+      { label: '5 пара', time: '16.00-17.40' }
+    ];
+
     const esc = s => String(s ?? '').replace(/[&<>"']/g,
       c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
     let currentMeta = null;
+    let repIndex = null;
+    let addSlotIdx = 0;
 
     function setMsg(t) {
       document.getElementById('sync-msg').textContent = t || '';
+    }
+
+    function openSheet(id) {
+      document.getElementById('bd').classList.add('open');
+      document.getElementById(id).classList.add('open');
+    }
+    function closeSheets() {
+      document.getElementById('bd').classList.remove('open');
+      document.querySelectorAll('.sheet.open').forEach(s => s.classList.remove('open'));
+      repIndex = null;
     }
 
     async function loadWidget() {
@@ -3482,6 +3855,7 @@ WIDGET_PWA_HTML = r"""<!DOCTYPE html>
       document.getElementById('w-next').textContent = d.next;
       document.getElementById('w-list').textContent = d.schedule_list;
       document.getElementById('meta-line').textContent = `${d.meta.day} (${d.meta.date}) • ${d.meta.now}`;
+      document.getElementById('w-subjects').innerHTML = (d.meta.subjects || []).map(s => `<option value="${esc(s)}"></option>`).join('');
       renderEditor(d.meta.lessons || []);
     }
 
@@ -3506,9 +3880,61 @@ WIDGET_PWA_HTML = r"""<!DOCTYPE html>
       box.querySelectorAll('button[data-act]').forEach(b => {
         const i = Number(b.dataset.i);
         b.onclick = () => b.dataset.act === 'replace'
-          ? replaceLesson(i, lessons[i].subject)
+          ? openReplaceSheet(i, lessons[i])
           : cancelLesson(i);
       });
+    }
+
+    function openReplaceSheet(index, lesson) {
+      repIndex = index;
+      document.getElementById('rep-title').textContent = `${lesson.label} · ${lesson.subject}`;
+      document.getElementById('rep-search').value = '';
+      renderRepSubjects();
+      openSheet('replace-sheet');
+    }
+
+    function renderRepSubjects() {
+      const q = (document.getElementById('rep-search').value || '').trim().toLowerCase();
+      const subjects = (currentMeta?.subjects || []).filter(s => !q || s.toLowerCase().includes(q));
+      const grid = document.getElementById('rep-grid');
+      grid.innerHTML = subjects.map(s => `<button class="chip" data-s="${esc(s)}">${esc(s)}</button>`).join('');
+      grid.querySelectorAll('button[data-s]').forEach(b => {
+        b.onclick = () => {
+          const idx = repIndex;
+          closeSheets();
+          sendAction({ action: 'replace_lesson', index: idx, subject: b.dataset.s });
+        };
+      });
+    }
+
+    function openAddSheet() {
+      const slots = currentMeta?.day === 'Суббота' ? SAT_SLOTS : WK_SLOTS;
+      const used = new Set((currentMeta?.lessons || []).map(l => l.label));
+      const free = slots.findIndex(s => !used.has(s.label));
+      addSlotIdx = free >= 0 ? free : 0;
+      renderAddSlots();
+      document.getElementById('add-subj').value = '';
+      openSheet('add-sheet');
+    }
+
+    function renderAddSlots() {
+      const slots = currentMeta?.day === 'Суббота' ? SAT_SLOTS : WK_SLOTS;
+      const box = document.getElementById('add-slots');
+      box.innerHTML = slots.map((s, i) => `
+        <button class="chip ${i === addSlotIdx ? 'on' : ''}" data-slot="${i}">${esc(s.label)}<div style="font-size:11px;opacity:0.8">${esc(s.time)}</div></button>
+      `).join('');
+      box.querySelectorAll('button[data-slot]').forEach(b => {
+        b.onclick = () => { addSlotIdx = Number(b.dataset.slot); renderAddSlots(); };
+      });
+    }
+
+    function submitAddLesson() {
+      const slots = currentMeta?.day === 'Суббота' ? SAT_SLOTS : WK_SLOTS;
+      const slot = slots[addSlotIdx] || slots[0];
+      const subject = document.getElementById('add-subj').value.trim();
+      if (!subject) return setMsg('Введите название предмета');
+      closeSheets();
+      sendAction({ action: 'add_lesson', label: slot.label, time: slot.time, subject });
     }
 
     async function sendAction(payload) {
@@ -3529,22 +3955,8 @@ WIDGET_PWA_HTML = r"""<!DOCTYPE html>
       }
     }
 
-    function replaceLesson(index, oldSubj) {
-      const subj = prompt('Новый предмет вместо "' + oldSubj + '":', oldSubj);
-      if (subj && subj.trim()) sendAction({ action: 'replace_lesson', index, subject: subj.trim() });
-    }
-
     function cancelLesson(index) {
       if (confirm('Удалить/отменить эту пару?')) sendAction({ action: 'cancel_lesson', index });
-    }
-
-    function addLesson() {
-      const label = document.getElementById('add-label').value.trim() || '1 пара';
-      const time = document.getElementById('add-time').value.trim() || '08.30-10.10';
-      const subject = document.getElementById('add-subj').value.trim();
-      if (!subject) return setMsg('Введите название предмета');
-      document.getElementById('add-subj').value = '';
-      sendAction({ action: 'add_lesson', label, time, subject });
     }
 
     loadWidget();
