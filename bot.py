@@ -3219,10 +3219,72 @@ BUTTON_ACTIONS = {
 }
 
 
+_SHIFT_RE = re.compile(r"\b(I{1,3}|IV|V)\s*смена\b", re.IGNORECASE)
+_PAIR_PREFIX_RE = re.compile(r"^(\d+)\s*(пара|урок)(.*)$", re.IGNORECASE)
+_SHIFT_LABELS = {
+    "I": "I смена",
+    "II": "II смена",
+    "III": "III смена",
+    "IV": "IV смена",
+    "V": "V смена",
+}
+
+
+def _format_lessons_for_message(lessons):
+    if not lessons:
+        return "Пар нет 🎉"
+
+    shift_markers = []
+    parsed_items = []
+    for raw in lessons:
+        m_shift = _SHIFT_RE.search(raw)
+        shift_key = m_shift.group(1).upper() if m_shift else None
+        if shift_key and shift_key not in shift_markers:
+            shift_markers.append(shift_key)
+
+        if ":" in raw:
+            prefix, subj = raw.rsplit(":", 1)
+            prefix = prefix.strip()
+            subj = subj.strip()
+        else:
+            prefix, subj = raw.strip(), ""
+
+        clean_prefix = re.sub(r"\s*[·•-]\s*(?:I{1,3}|IV|V)\s*смена\b", "", prefix, flags=re.IGNORECASE).strip()
+        clean_prefix = re.sub(r"\b(?:I{1,3}|IV|V)\s*смена\s*[·•-]?\s*", "", clean_prefix, flags=re.IGNORECASE).strip()
+        parsed_items.append((shift_key, clean_prefix or prefix, subj))
+
+    # Если смен меньше двух — ничего не меняем
+    if len(shift_markers) < 2:
+        return "\n".join(f"• {html.escape(l)}" for l in lessons)
+
+    lines = []
+    prev_shift = None
+    seq_num = 0
+    for shift_key, prefix, subj in parsed_items:
+        if prev_shift is not None and shift_key != prev_shift:
+            shift_title = _SHIFT_LABELS.get(shift_key or "", f"{shift_key} смена" if shift_key else "Вторая смена")
+            lines.append(f"── {html.escape(shift_title)} ──")
+        prev_shift = shift_key
+
+        seq_num += 1
+        m_pair = _PAIR_PREFIX_RE.match(prefix)
+        if m_pair:
+            kind = m_pair.group(2).lower()
+            tail = m_pair.group(3)
+            new_prefix = f"{seq_num} {kind}{tail}"
+        else:
+            new_prefix = f"{seq_num} пара ({prefix})" if prefix else f"{seq_num} пара"
+
+        formatted = f"{new_prefix}: {subj}" if subj else new_prefix
+        lines.append(f"• {html.escape(formatted)}")
+
+    return "\n".join(lines)
+
+
 def format_day(day_date, title):
     day_name = DAYS_ORDER[day_date.weekday()]
     lessons = get_day_schedule_for_date(day_date)
-    body = "\n".join(f"• {html.escape(l)}" for l in lessons) if lessons else "Пар нет 🎉"
+    body = _format_lessons_for_message(lessons)
     return f"📅 <b>{title} ({day_name}, {day_date.strftime('%d.%m')})</b>\n\n{body}"
 
 
@@ -3231,10 +3293,7 @@ def format_week():
     now = get_now()
     for d in get_week_schedule_data(schedule_anchor(now), shift_weeks=0):
         lines.append(f"<b>{d['day']} ({d['date']})</b>")
-        if d["lessons"]:
-            lines += [f"• {html.escape(l)}" for l in d["lessons"]]
-        else:
-            lines.append("Пар нет 🎉")
+        lines.append(_format_lessons_for_message(d["lessons"]))
         lines.append("")
     return "\n".join(lines)
 
