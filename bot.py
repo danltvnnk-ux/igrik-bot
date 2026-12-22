@@ -1123,8 +1123,12 @@ HTML_TEMPLATE = r"""
 
         <div id="edit-view-list" class="stack-sm">
             <div class="preset-row">
-                <button type="button" class="btn btn-ghost btn-xs" onclick="applyShiftPreset('s1_short')">I смена (сокр.)</button>
-                <button type="button" class="btn btn-ghost btn-xs" onclick="applyShiftPreset('s2_short')">+ II смена (субб.)</button>
+                <button type="button" id="shift-tab-1" class="btn btn-xs" onclick="setActiveShiftTab(1)">I смена</button>
+                <button type="button" id="shift-tab-2" class="btn btn-ghost btn-xs" onclick="setActiveShiftTab(2)">II смена</button>
+            </div>
+            <div class="row2">
+                <button type="button" id="btn-apply-shift" class="btn btn-ghost btn-xs" style="flex:1" onclick="applyActiveShiftGrid()">Заполнить сетку смены</button>
+                <span id="shift-count-badge" class="tag" style="align-self:center">0/7 пар</span>
             </div>
 
             <div id="modal-lessons-container" class="stack-sm"></div>
@@ -1208,21 +1212,32 @@ HTML_TEMPLATE = r"""
             { label: 'Своё время / смена', time: '', custom: true }
         ];
 
-        const SHIFT_PRESETS = {
-            s1_short: [
-                { label: '1 пара · I смена', time: '08.30-09.30' },
-                { label: '2 пара · I смена', time: '09.40-10.40' },
-                { label: '3 пара · I смена', time: '10.50-11.50' }
-            ],
-            s2_short: [
-                { label: '1 пара · II смена', time: '13.40-14.40' },
-                { label: '2 пара · II смена', time: '14.50-15.50' },
-                { label: '3 пара · II смена', time: '16.00-17.00' }
-            ]
-        };
+        const MAX_SHIFT_PAIRS = 7;
+        let activeEditShift = 1;
+
+        const SHIFT_1_SLOTS = [
+            { label: '1 пара · I смена', time: '08.30-09.30' },
+            { label: '2 пара · I смена', time: '09.40-10.40' },
+            { label: '3 пара · I смена', time: '10.50-11.50' },
+            { label: '4 пара · I смена', time: '12.00-13.00' },
+            { label: '5 пара · I смена', time: '13.10-14.10' },
+            { label: '6 пара · I смена', time: '14.20-15.20' },
+            { label: '7 пара · I смена', time: '15.30-16.30' }
+        ];
+        const SHIFT_2_SLOTS = [
+            { label: '1 пара · II смена', time: '13.40-14.40' },
+            { label: '2 пара · II смена', time: '14.50-15.50' },
+            { label: '3 пара · II смена', time: '16.00-17.00' },
+            { label: '4 пара · II смена', time: '17.10-18.10' },
+            { label: '5 пара · II смена', time: '18.20-19.20' },
+            { label: '6 пара · II смена', time: '19.30-20.30' },
+            { label: '7 пара · II смена', time: '20.40-21.40' }
+        ];
 
         function pairSlotsForDay(dayName) {
-            return dayName === 'Суббота' ? SATURDAY_PAIR_SLOTS : WEEKDAY_PAIR_SLOTS;
+            const base = dayName === 'Суббота' ? SATURDAY_PAIR_SLOTS : WEEKDAY_PAIR_SLOTS;
+            const sSlots = shiftSlots(activeEditShift);
+            return sSlots.slice(0, MAX_SHIFT_PAIRS).map((s, i) => base[i] ? { label: s.label, time: s.time } : s);
         }
 
         const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
@@ -1725,16 +1740,65 @@ HTML_TEMPLATE = r"""
             renderModalLessons();
         }
 
-        function applyShiftPreset(key) {
-            const preset = SHIFT_PRESETS[key];
-            if (!preset) return;
+        function shiftSlots(shiftNum) {
+            return shiftNum === 2 ? SHIFT_2_SLOTS : SHIFT_1_SLOTS;
+        }
+
+        function updateShiftTabsUI() {
+            const t1 = document.getElementById('shift-tab-1');
+            const t2 = document.getElementById('shift-tab-2');
+            const btn = document.getElementById('btn-apply-shift');
+            const badge = document.getElementById('shift-count-badge');
+            if (t1 && t2) {
+                t1.className = activeEditShift === 1 ? 'btn btn-xs' : 'btn btn-ghost btn-xs';
+                t2.className = activeEditShift === 2 ? 'btn btn-xs' : 'btn btn-ghost btn-xs';
+            }
+            if (btn) {
+                btn.textContent = activeEditShift === 1 ? 'Заполнить I смену' : 'Заполнить II смену';
+            }
+            const activeCount = currentEditingLessons.filter(l => {
+                if (l.canceled) return false;
+                const isS2 = /II\s*смена/i.test(l.label || '');
+                return activeEditShift === 2 ? isS2 : !isS2;
+            }).length;
+            if (badge) {
+                badge.textContent = `${activeCount}/${MAX_SHIFT_PAIRS} пар`;
+            }
+        }
+
+        function setActiveShiftTab(shiftNum) {
+            activeEditShift = shiftNum === 2 ? 2 : 1;
+            haptic('selection');
+            updateShiftTabsUI();
+            if (document.getElementById('add-panel').classList.contains('open')) {
+                addState = { kind: 'pair', slot: 0 };
+                renderAddPanel();
+            }
+        }
+
+        function applyActiveShiftGrid() {
+            const slots = shiftSlots(activeEditShift);
             const fallbackSubj = (appData && appData.subjects && appData.subjects[0]) || 'Матем';
-            if (key === 's1_short') {
-                preset.forEach((p, idx) => {
-                    if (currentEditingLessons[idx] && !currentEditingLessons[idx].canceled) {
-                        currentEditingLessons[idx].label = p.label;
-                        currentEditingLessons[idx].time = p.time;
-                    } else {
+            const existingKeys = new Set(
+                currentEditingLessons
+                    .filter(l => !l.canceled)
+                    .map(l => `${(l.label || '').toLowerCase()}|${normalizeTime(l.time)}|${(l.subject || '').toLowerCase()}`)
+            );
+            const activeShiftItems = currentEditingLessons.filter(l => {
+                if (l.canceled) return false;
+                const isS2 = /II\s*смена/i.test(l.label || '');
+                return activeEditShift === 2 ? isS2 : !isS2;
+            });
+            const targetCount = Math.min(MAX_SHIFT_PAIRS, Math.max(3, activeShiftItems.length || 3));
+
+            slots.slice(0, targetCount).forEach((p, idx) => {
+                if (activeEditShift === 1 && currentEditingLessons[idx] && !currentEditingLessons[idx].canceled) {
+                    currentEditingLessons[idx].label = p.label;
+                    currentEditingLessons[idx].time = p.time;
+                } else {
+                    const key = `${p.label.toLowerCase()}|${normalizeTime(p.time)}|${fallbackSubj.toLowerCase()}`;
+                    if (!existingKeys.has(key)) {
+                        existingKeys.add(key);
                         currentEditingLessons.push({
                             label: p.label,
                             time: p.time,
@@ -1747,26 +1811,12 @@ HTML_TEMPLATE = r"""
                             editingMeta: false
                         });
                     }
-                });
-            } else {
-                preset.forEach(p => {
-                    currentEditingLessons.push({
-                        label: p.label,
-                        time: p.time,
-                        subject: fallbackSubj,
-                        origLabel: p.label,
-                        origTime: p.time,
-                        origSubject: fallbackSubj,
-                        canceled: false,
-                        isNew: true,
-                        editingMeta: false
-                    });
-                });
-            }
+                }
+            });
             currentEditingLessons.sort((a, b) => startMin(a.time) - startMin(b.time));
             haptic('selection');
             renderModalLessons();
-            showToast('Пресет смены применён — проверь предметы');
+            showToast(`Сетка ${activeEditShift === 2 ? 'II' : 'I'} смены применена`);
         }
 
         function toggleCancelLesson(index) {
@@ -1882,6 +1932,7 @@ HTML_TEMPLATE = r"""
             }
 
             const changes = getEditChanges();
+            updateShiftTabsUI();
             const summary = document.getElementById('edit-diff-summary');
             const resetBtn = document.getElementById('btn-reset-day');
             const saveBtn = document.getElementById('btn-save-day');
@@ -1992,7 +2043,14 @@ HTML_TEMPLATE = r"""
                 .filter(l => !l.canceled && l.subject && l.subject.trim())
                 .map(l => ({ ...l, subject: l.subject.trim(), time: normalizeTime(l.time) }));
             items.sort((a, b) => startMin(a.time) - startMin(b.time));
-            const formattedLessons = items.map(formatLesson);
+            const seen = new Set();
+            const dedupedItems = items.filter(l => {
+                const k = `${(l.label || '').toLowerCase()}|${normalizeTime(l.time)}|${(l.subject || '').toLowerCase()}`;
+                if (seen.has(k)) return false;
+                seen.add(k);
+                return true;
+            });
+            const formattedLessons = dedupedItems.map(formatLesson);
 
             const schedule = activeWeekType === 'current' ? appData.current_week : appData.next_week;
             const weekTypeNum = schedule[0].week_type;
