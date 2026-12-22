@@ -662,6 +662,33 @@ HTML_TEMPLATE = r"""
         .subj:active { transform: scale(0.95); }
         .subj:hover, .subj.active { border-color: rgba(224, 160, 106, 0.7); background: rgba(224, 160, 106, 0.14); color: #FFF6EC; }
 
+        .subject-picker-btn {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            text-align: left;
+            padding: 12px 14px;
+            border-radius: 14px;
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            background: rgba(10, 8, 7, 0.6);
+            color: var(--text-2);
+            font: inherit;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: border-color 0.2s, background 0.2s, color 0.2s;
+        }
+        .subject-picker-btn.has-value {
+            color: var(--text);
+            border-color: rgba(224, 160, 106, 0.55);
+            background: rgba(224, 160, 106, 0.1);
+            font-weight: 700;
+        }
+        .subject-picker-btn:active { transform: scale(0.99); }
+        .subject-picker-btn .chev { color: var(--caramel-1); font-size: 15px; flex-shrink: 0; }
+
         .cal {
             padding: 14px;
             border-radius: 20px;
@@ -804,7 +831,27 @@ HTML_TEMPLATE = r"""
             gap: 6px;
             flex-wrap: wrap;
         }
-        .edit-actions .btn { flex: 1; min-width: 90px; }
+        .edit-actions .btn { flex: 1; min-width: 82px; }
+
+        .edit-time-box {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            margin-top: 2px;
+        }
+        .edit-time-box .input-sm {
+            flex: 1;
+            min-width: 115px;
+            padding: 8px 10px;
+            font-size: 13px;
+        }
+
+        .preset-row {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .preset-row .btn { flex: 1; min-width: 120px; }
 
         .diff-summary {
             padding: 12px 14px;
@@ -1075,6 +1122,11 @@ HTML_TEMPLATE = r"""
         </div>
 
         <div id="edit-view-list" class="stack-sm">
+            <div class="preset-row">
+                <button type="button" class="btn btn-ghost btn-xs" onclick="applyShiftPreset('s1_short')">I смена (сокр.)</button>
+                <button type="button" class="btn btn-ghost btn-xs" onclick="applyShiftPreset('s2_short')">+ II смена (субб.)</button>
+            </div>
+
             <div id="modal-lessons-container" class="stack-sm"></div>
 
             <button type="button" id="add-toggle" class="add-toggle" onclick="toggleAddPanel()">+ Добавить пару / урок</button>
@@ -1086,11 +1138,14 @@ HTML_TEMPLATE = r"""
                 </div>
                 <div id="slot-list" class="mini-grid"></div>
                 <div id="custom-lesson" class="hidden stack-sm">
-                    <input id="custom-label" type="text" placeholder="Название, например: 8 урок" class="input input-sm">
-                    <input id="custom-time" type="text" placeholder="Время, например: 15.25-16.10" class="input input-sm">
+                    <input id="custom-label" type="text" placeholder="Название, например: 4 пара · II смена" class="input input-sm">
+                    <input id="custom-time" type="text" placeholder="Время, например: 13.40-14.40" class="input input-sm">
                 </div>
-                <input id="new-subject" list="subject-options" type="text" placeholder="Предмет (например: Матем, МП)" class="input input-sm">
-                <datalist id="subject-options"></datalist>
+                <button type="button" id="new-subject-btn" class="subject-picker-btn" onclick="openSubjectPickerForNew()">
+                    <span id="new-subject-label">Выбрать предмет...</span>
+                    <span class="chev">›</span>
+                </button>
+                <input id="new-subject" type="hidden">
                 <button type="button" class="btn btn-block btn-sm" onclick="confirmAddLesson()">Добавить в день</button>
             </div>
 
@@ -1124,6 +1179,7 @@ HTML_TEMPLATE = r"""
         let originalEditingLessons = [];
         let currentEditingLessons = [];
         let pickerTargetIndex = null;
+        let pickerMode = 'replace';
         let isSavingSchedule = false;
         let addState = { kind: 'pair', slot: 0 };
         let hw = { subject: null, date: null, view: null };
@@ -1149,8 +1205,21 @@ HTML_TEMPLATE = r"""
         const LESSON_SLOTS = [
             { label: '7 урок', time: '14.30-15.15' },
             { label: '8,9 урок', time: '15.25-17.05' },
-            { label: 'Другой урок', time: '', custom: true }
+            { label: 'Своё время / смена', time: '', custom: true }
         ];
+
+        const SHIFT_PRESETS = {
+            s1_short: [
+                { label: '1 пара · I смена', time: '08.30-09.30' },
+                { label: '2 пара · I смена', time: '09.40-10.40' },
+                { label: '3 пара · I смена', time: '10.50-11.50' }
+            ],
+            s2_short: [
+                { label: '1 пара · II смена', time: '13.40-14.40' },
+                { label: '2 пара · II смена', time: '14.50-15.50' },
+                { label: '3 пара · II смена', time: '16.00-17.00' }
+            ]
+        };
 
         function pairSlotsForDay(dayName) {
             return dayName === 'Суббота' ? SATURDAY_PAIR_SLOTS : WEEKDAY_PAIR_SLOTS;
@@ -1192,19 +1261,24 @@ HTML_TEMPLATE = r"""
             toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
         }
 
+        function normalizeTime(t) {
+            return (t || '').trim().replace(/(\d{1,2}):(\d{2})/g, '$1.$2');
+        }
+
         function parseLesson(s) {
             const m = s.match(/^(.*?)\s*\(([^)]*)\)\s*:\s*(.*)$/);
-            if (m) return { label: m[1].trim(), time: m[2].trim(), subject: m[3].trim() };
-            const m2 = s.match(/^(.*?):\s*(.*)$/);
-            if (m2) return { label: m2[1].trim(), time: '', subject: m2[2].trim() };
+            if (m) return { label: m[1].trim(), time: normalizeTime(m[2]), subject: m[3].trim() };
+            const idx = s.lastIndexOf(':');
+            if (idx !== -1) return { label: s.slice(0, idx).trim(), time: '', subject: s.slice(idx + 1).trim() };
             return { label: '', time: '', subject: s.trim() };
         }
         function formatLesson(l) {
-            const label = l.label || 'Урок';
-            return l.time ? `${label} (${l.time}): ${l.subject}` : `${label}: ${l.subject}`;
+            const label = (l.label || 'Урок').trim();
+            const time = normalizeTime(l.time);
+            return time ? `${label} (${time}): ${l.subject}` : `${label}: ${l.subject}`;
         }
         function startMin(time) {
-            const m = (time || '').match(/(\d{1,2})\.(\d{2})/);
+            const m = normalizeTime(time).match(/(\d{1,2})\.(\d{2})/);
             return m ? Number(m[1]) * 60 + Number(m[2]) : 9999;
         }
 
@@ -1248,6 +1322,7 @@ HTML_TEMPLATE = r"""
             document.body.classList.remove('sheet-open');
             editingDay = null;
             pickerTargetIndex = null;
+            pickerMode = 'replace';
         }
 
         function openDeniedModal() {
@@ -1435,20 +1510,12 @@ HTML_TEMPLATE = r"""
 
                 const lessons = day.lessons.length
                     ? day.lessons.map(l => {
-                        const m = l.match(/^(.*?)\s*\(([^)]*)\)\s*:\s*(.*)$/);
-                        if (m) {
+                        const parsed = parseLesson(l);
+                        if (parsed.label || parsed.time) {
                             return `
                             <div class="lesson-item">
-                                <div class="lesson-meta"><span>${esc(m[1])}</span><span>${esc(m[2])}</span></div>
-                                <div class="lesson-sub">${esc(m[3])}</div>
-                            </div>`;
-                        }
-                        const m2 = l.match(/^(.*?):\s*(.*)$/);
-                        if (m2) {
-                            return `
-                            <div class="lesson-item">
-                                <div class="lesson-meta"><span>${esc(m2[1])}</span></div>
-                                <div class="lesson-sub">${esc(m2[2])}</div>
+                                <div class="lesson-meta"><span>${esc(parsed.label)}</span><span>${esc(parsed.time)}</span></div>
+                                <div class="lesson-sub">${esc(parsed.subject)}</div>
                             </div>`;
                         }
                         return `<div class="lesson-item"><div class="lesson-sub">${esc(l)}</div></div>`;
@@ -1504,7 +1571,21 @@ HTML_TEMPLATE = r"""
 
         function closeDayHwModal() { closeSheet('day-sheet'); }
 
-        // --- РЕДАКТИРОВАНИЕ ДНЯ В СТИЛЕ iOS ---
+        // --- РЕДАКТИРОВАНИЕ ДНЯ ---
+        function setNewSubjectValue(val) {
+            const input = document.getElementById('new-subject');
+            const btn = document.getElementById('new-subject-btn');
+            const lbl = document.getElementById('new-subject-label');
+            input.value = val || '';
+            if (val) {
+                lbl.textContent = val;
+                btn.classList.add('has-value');
+            } else {
+                lbl.textContent = 'Выбрать предмет...';
+                btn.classList.remove('has-value');
+            }
+        }
+
         function openEditModal(dayName) {
             if (!isAdmin()) {
                 openDeniedModal();
@@ -1516,16 +1597,18 @@ HTML_TEMPLATE = r"""
             originalEditingLessons = dayObj ? dayObj.lessons.map(parseLesson) : [];
             currentEditingLessons = originalEditingLessons.map(l => ({
                 ...l,
+                origLabel: l.label,
+                origTime: l.time,
                 origSubject: l.subject,
                 canceled: false,
-                isNew: false
+                isNew: false,
+                editingMeta: false
             }));
 
             const weekLabel = activeWeekType === 'current' ? 'Эта неделя' : 'Следующая';
             document.getElementById('modal-title').innerText = `${dayName} · ${weekLabel}`;
-            document.getElementById('subject-options').innerHTML =
-                (appData.subjects || []).map(s => `<option value="${esc(s)}"></option>`).join('');
 
+            setNewSubjectValue('');
             showEditListView();
             closeAddPanel();
             renderModalLessons();
@@ -1536,10 +1619,12 @@ HTML_TEMPLATE = r"""
             closeSheet('edit-sheet');
             editingDay = null;
             pickerTargetIndex = null;
+            pickerMode = 'replace';
         }
 
         function showEditListView() {
             pickerTargetIndex = null;
+            pickerMode = 'replace';
             document.getElementById('edit-back').classList.add('hidden');
             document.getElementById('edit-view-list').classList.remove('hidden');
             document.getElementById('edit-view-picker').classList.add('hidden');
@@ -1548,6 +1633,7 @@ HTML_TEMPLATE = r"""
         }
 
         function openSubjectPicker(index) {
+            pickerMode = 'replace';
             pickerTargetIndex = index;
             const l = currentEditingLessons[index];
             if (!l) return;
@@ -1563,11 +1649,38 @@ HTML_TEMPLATE = r"""
             setTimeout(() => search.focus(), 180);
         }
 
+        function openSubjectPickerForNew() {
+            pickerMode = 'add';
+            pickerTargetIndex = null;
+            const slots = addState.kind === 'pair' ? pairSlotsForDay(editingDay) : LESSON_SLOTS;
+            const slot = slots[addState.slot];
+            let slotTitle = slot ? slot.label : 'Новая пара';
+            let slotTime = slot ? (slot.time || '') : '';
+            if (slot && slot.custom) {
+                slotTitle = document.getElementById('custom-label').value.trim() || 'Своя пара / урок';
+                slotTime = normalizeTime(document.getElementById('custom-time').value);
+            }
+            const cur = document.getElementById('new-subject').value.trim();
+
+            document.getElementById('edit-back').classList.remove('hidden');
+            document.getElementById('edit-view-list').classList.add('hidden');
+            document.getElementById('edit-view-picker').classList.remove('hidden');
+            document.getElementById('modal-title').innerText = 'Выбрать предмет';
+            document.getElementById('picker-subtitle').textContent =
+                `${slotTitle}${slotTime ? ' · ' + slotTime : ''}${cur ? ' — выбрано: ' + cur : ''}`;
+            const search = document.getElementById('picker-search');
+            search.value = '';
+            renderPickerSubjects();
+            setTimeout(() => search.focus(), 180);
+        }
+
         function renderPickerSubjects() {
             const q = (document.getElementById('picker-search').value || '').trim().toLowerCase();
-            const current = pickerTargetIndex !== null && currentEditingLessons[pickerTargetIndex]
-                ? currentEditingLessons[pickerTargetIndex].subject
-                : '';
+            const current = pickerMode === 'add'
+                ? (document.getElementById('new-subject').value || '').trim()
+                : (pickerTargetIndex !== null && currentEditingLessons[pickerTargetIndex]
+                    ? currentEditingLessons[pickerTargetIndex].subject
+                    : '');
             const items = (appData.subjects || []).filter(s => !q || s.toLowerCase().includes(q));
             const box = document.getElementById('picker-subjects');
             if (!items.length) {
@@ -1580,6 +1693,12 @@ HTML_TEMPLATE = r"""
         }
 
         function applyPickedSubject(subject) {
+            if (pickerMode === 'add') {
+                setNewSubjectValue(subject);
+                haptic('selection');
+                showEditListView();
+                return;
+            }
             if (pickerTargetIndex === null || !currentEditingLessons[pickerTargetIndex]) return;
             const l = currentEditingLessons[pickerTargetIndex];
             l.subject = subject;
@@ -1587,6 +1706,67 @@ HTML_TEMPLATE = r"""
             haptic('selection');
             showEditListView();
             renderModalLessons();
+        }
+
+        function toggleInlineTimeEdit(index) {
+            const l = currentEditingLessons[index];
+            if (!l) return;
+            l.editingMeta = !l.editingMeta;
+            haptic('selection');
+            renderModalLessons();
+        }
+
+        function updateInlineMeta(index, field, value) {
+            const l = currentEditingLessons[index];
+            if (!l) return;
+            if (field === 'label') l.label = value.trim() || l.label;
+            if (field === 'time') l.time = normalizeTime(value);
+            l.canceled = false;
+            renderModalLessons();
+        }
+
+        function applyShiftPreset(key) {
+            const preset = SHIFT_PRESETS[key];
+            if (!preset) return;
+            const fallbackSubj = (appData && appData.subjects && appData.subjects[0]) || 'Матем';
+            if (key === 's1_short') {
+                preset.forEach((p, idx) => {
+                    if (currentEditingLessons[idx] && !currentEditingLessons[idx].canceled) {
+                        currentEditingLessons[idx].label = p.label;
+                        currentEditingLessons[idx].time = p.time;
+                    } else {
+                        currentEditingLessons.push({
+                            label: p.label,
+                            time: p.time,
+                            subject: fallbackSubj,
+                            origLabel: p.label,
+                            origTime: p.time,
+                            origSubject: fallbackSubj,
+                            canceled: false,
+                            isNew: true,
+                            editingMeta: false
+                        });
+                    }
+                });
+            } else {
+                preset.forEach(p => {
+                    currentEditingLessons.push({
+                        label: p.label,
+                        time: p.time,
+                        subject: fallbackSubj,
+                        origLabel: p.label,
+                        origTime: p.time,
+                        origSubject: fallbackSubj,
+                        canceled: false,
+                        isNew: true,
+                        editingMeta: false
+                    });
+                });
+            }
+            currentEditingLessons.sort((a, b) => startMin(a.time) - startMin(b.time));
+            haptic('selection');
+            renderModalLessons();
+            showToast('Пресет смены применён — проверь предметы');
         }
 
         function toggleCancelLesson(index) {
@@ -1607,8 +1787,11 @@ HTML_TEMPLATE = r"""
             if (l.isNew) {
                 currentEditingLessons.splice(index, 1);
             } else {
+                l.label = l.origLabel;
+                l.time = l.origTime;
                 l.subject = l.origSubject;
                 l.canceled = false;
+                l.editingMeta = false;
             }
             haptic('selection');
             renderModalLessons();
@@ -1617,9 +1800,12 @@ HTML_TEMPLATE = r"""
         function resetAllEdits() {
             currentEditingLessons = originalEditingLessons.map(l => ({
                 ...l,
+                origLabel: l.label,
+                origTime: l.time,
                 origSubject: l.subject,
                 canceled: false,
-                isNew: false
+                isNew: false,
+                editingMeta: false
             }));
             haptic('warning');
             renderModalLessons();
@@ -1630,11 +1816,11 @@ HTML_TEMPLATE = r"""
             const changes = [];
             currentEditingLessons.forEach(l => {
                 if (l.isNew) {
-                    changes.push(`+ ${l.label}: ${l.subject}`);
+                    changes.push(`+ ${l.label} (${l.time}): ${l.subject}`);
                 } else if (l.canceled) {
                     changes.push(`✕ ${l.label}: ${l.origSubject} → отмена`);
-                } else if (l.subject !== l.origSubject) {
-                    changes.push(`↻ ${l.label}: ${l.origSubject} → ${l.subject}`);
+                } else if (l.subject !== l.origSubject || l.label !== l.origLabel || l.time !== l.origTime) {
+                    changes.push(`↻ ${l.label} ${l.time}: ${l.origSubject} → ${l.subject}`);
                 }
             });
             return changes;
@@ -1646,7 +1832,9 @@ HTML_TEMPLATE = r"""
                 container.innerHTML = '<div class="empty" style="text-align:center;padding:14px 0">Пар нет</div>';
             } else {
                 container.innerHTML = currentEditingLessons.map((l, i) => {
-                    const isReplaced = !l.isNew && !l.canceled && l.subject !== l.origSubject;
+                    const isReplaced = !l.isNew && !l.canceled && (
+                        l.subject !== l.origSubject || l.label !== l.origLabel || l.time !== l.origTime
+                    );
                     const cls = ['edit-card'];
                     if (l.canceled) cls.push('is-canceled');
                     else if (l.isNew) cls.push('is-new');
@@ -1655,10 +1843,10 @@ HTML_TEMPLATE = r"""
                     let pill = '';
                     if (l.canceled) pill = '<span class="edit-pill cancel">Отменено</span>';
                     else if (l.isNew) pill = '<span class="edit-pill">Новая</span>';
-                    else if (isReplaced) pill = '<span class="edit-pill">Замена</span>';
+                    else if (isReplaced) pill = '<span class="edit-pill">Изменено</span>';
 
                     const diff = isReplaced
-                        ? `<div class="edit-diff"><span class="old">${esc(l.origSubject)}</span><span>→</span><span class="new">${esc(l.subject)}</span></div>`
+                        ? `<div class="edit-diff"><span class="old">${esc(l.origLabel)} ${esc(l.origTime)}: ${esc(l.origSubject)}</span><span>→</span><span class="new">${esc(l.subject)}</span></div>`
                         : '';
 
                     const revertBtn = (isReplaced || l.canceled)
@@ -1668,6 +1856,12 @@ HTML_TEMPLATE = r"""
                     const cancelLabel = l.isNew ? 'Убрать' : (l.canceled ? 'Восстановить' : 'Отменить');
                     const cancelBtnClass = l.canceled ? 'btn-ghost' : 'btn-danger';
 
+                    const timeBox = l.editingMeta ? `
+                        <div class="edit-time-box">
+                            <input type="text" class="input input-sm" value="${esc(l.label)}" placeholder="Метка (напр. 1 пара · II смена)" onchange="updateInlineMeta(${i}, 'label', this.value)">
+                            <input type="text" class="input input-sm" value="${esc(l.time)}" placeholder="Время (08.30-09.30)" onchange="updateInlineMeta(${i}, 'time', this.value)">
+                        </div>` : '';
+
                     return `
                     <div class="${cls.join(' ')}">
                         <div class="edit-top">
@@ -1676,8 +1870,10 @@ HTML_TEMPLATE = r"""
                         </div>
                         <div class="edit-subj">${esc(l.subject)}</div>
                         ${diff}
+                        ${timeBox}
                         <div class="edit-actions">
                             <button type="button" class="btn btn-ghost btn-xs" onclick="openSubjectPicker(${i})">Заменить</button>
+                            <button type="button" class="btn btn-ghost btn-xs" onclick="toggleInlineTimeEdit(${i})">Время / смена</button>
                             <button type="button" class="btn ${cancelBtnClass} btn-xs" onclick="toggleCancelLesson(${i})">${cancelLabel}</button>
                             ${revertBtn}
                         </div>
@@ -1713,6 +1909,7 @@ HTML_TEMPLATE = r"""
             if (!panel.classList.contains('open')) {
                 const slots = pairSlotsForDay(editingDay);
                 addState = { kind: 'pair', slot: suggestNextSlotIndex(slots) };
+                setNewSubjectValue('');
                 panel.classList.add('open');
                 renderAddPanel();
             } else {
@@ -1758,10 +1955,10 @@ HTML_TEMPLATE = r"""
             let time = slot.time || '';
             if (slot.custom) {
                 label = document.getElementById('custom-label').value.trim();
-                time = document.getElementById('custom-time').value.trim();
+                time = normalizeTime(document.getElementById('custom-time').value);
                 if (!label) {
                     haptic('warning');
-                    showToast('Введите название урока', true);
+                    showToast('Введите название урока/пары', true);
                     return;
                 }
             }
@@ -1769,13 +1966,18 @@ HTML_TEMPLATE = r"""
             const subject = document.getElementById('new-subject').value.trim();
             if (!subject) {
                 haptic('warning');
-                showToast('Введите название предмета', true);
+                showToast('Выберите предмет из списка', true);
+                openSubjectPickerForNew();
                 return;
             }
 
-            currentEditingLessons.push({ label, time, subject, origSubject: subject, canceled: false, isNew: true });
+            currentEditingLessons.push({
+                label, time, subject,
+                origLabel: label, origTime: time, origSubject: subject,
+                canceled: false, isNew: true, editingMeta: false
+            });
             currentEditingLessons.sort((a, b) => startMin(a.time) - startMin(b.time));
-            document.getElementById('new-subject').value = '';
+            setNewSubjectValue('');
             document.getElementById('custom-label').value = '';
             document.getElementById('custom-time').value = '';
             closeAddPanel();
@@ -1788,7 +1990,7 @@ HTML_TEMPLATE = r"""
 
             const items = currentEditingLessons
                 .filter(l => !l.canceled && l.subject && l.subject.trim())
-                .map(l => ({ ...l, subject: l.subject.trim() }));
+                .map(l => ({ ...l, subject: l.subject.trim(), time: normalizeTime(l.time) }));
             items.sort((a, b) => startMin(a.time) - startMin(b.time));
             const formattedLessons = items.map(formatLesson);
 
@@ -2582,7 +2784,7 @@ SUBJECT_ALIASES = {
     "классный час": "Воспит час",
 }
 
-LESSON_PREFIX_RE = re.compile(r"^[\w ,.()\-–]{1,60}$")
+LESSON_PREFIX_RE = re.compile(r"^[\w ,.()\-–·:]{1,80}$")
 TIME_RANGE_RE = re.compile(r"^\d{1,2}[.:]\d{2}-\d{1,2}[.:]\d{2}$")
 
 
@@ -2609,11 +2811,11 @@ def normalize_subject(raw_text: str):
 
 
 def _normalize_lesson_line(lesson_str: str):
-    if not isinstance(lesson_str, str) or len(lesson_str) > 200:
+    if not isinstance(lesson_str, str) or len(lesson_str) > 220:
         return None
     if ":" in lesson_str:
-        prefix, subj_raw = lesson_str.split(":", 1)
-        prefix = prefix.strip()
+        prefix, subj_raw = lesson_str.rsplit(":", 1)
+        prefix = re.sub(r"(\d{1,2}):(\d{2})", r"\1.\2", prefix.strip())
         norm_subj = normalize_subject(subj_raw)
         if not norm_subj or not LESSON_PREFIX_RE.match(prefix):
             return None
@@ -3267,18 +3469,16 @@ def _get_day_slots_with_lessons(target_date):
     for idx, raw in enumerate(lessons):
         p_num = _extract_pair_num(raw)
         explicit_range = _extract_time_range(raw)
-        if p_num in bell_by_num:
+        if explicit_range:
+            start_m, end_m = explicit_range
+            lbl = raw.split("(")[0].strip() if "(" in raw else (raw.split(":")[0].strip() if ":" in raw else f"Позиция {idx + 1}")
+            norm_pauses = bell_by_num[p_num][3] if p_num in bell_by_num else []
+            norm_pauses = [(_hm_to_min(ps), _hm_to_min(pe), p_kind) for ps, pe, p_kind in norm_pauses]
+        elif p_num in bell_by_num:
             lbl, st, en, pauses = bell_by_num[p_num]
             start_m = _hm_to_min(st)
             end_m = _hm_to_min(en)
-            norm_pauses = [
-                (_hm_to_min(ps), _hm_to_min(pe), p_kind)
-                for ps, pe, p_kind in pauses
-            ]
-        elif explicit_range:
-            start_m, end_m = explicit_range
-            lbl = raw.split(":")[0].strip() if ":" in raw else f"Позиция {idx + 1}"
-            norm_pauses = []
+            norm_pauses = [(_hm_to_min(ps), _hm_to_min(pe), p_kind) for ps, pe, p_kind in pauses]
         else:
             start_m = 8 * 60 + 30 + idx * 100
             end_m = start_m + 45
@@ -3514,7 +3714,7 @@ def widget_update():
                 return jsonify({"status": "error", "message": "Пара не найдена"}), 404
             raw = lessons[idx]
             if ":" in raw:
-                prefix = raw.split(":", 1)[0].strip()
+                prefix = raw.rsplit(":", 1)[0].strip()
                 lessons[idx] = f"{prefix}: {norm_subj}"
             else:
                 lessons[idx] = norm_subj
