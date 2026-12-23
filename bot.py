@@ -1122,13 +1122,9 @@ HTML_TEMPLATE = r"""
         </div>
 
         <div id="edit-view-list" class="stack-sm">
-            <div class="preset-row">
-                <button type="button" id="shift-tab-1" class="btn btn-xs" onclick="setActiveShiftTab(1)">I смена</button>
-                <button type="button" id="shift-tab-2" class="btn btn-ghost btn-xs" onclick="setActiveShiftTab(2)">II смена</button>
-            </div>
-            <div class="row2">
-                <button type="button" id="btn-apply-shift" class="btn btn-ghost btn-xs" style="flex:1" onclick="applyActiveShiftGrid()">Заполнить сетку смены</button>
-                <span id="shift-count-badge" class="tag" style="align-self:center">0/7 пар</span>
+            <div class="row2" style="align-items:center">
+                <button type="button" id="btn-short-day" class="btn btn-ghost btn-sm" style="flex:1" onclick="toggleShortDay()">Сокращённый день</button>
+                <span id="shift-count-badge" class="tag" style="align-self:center">0 пар</span>
             </div>
 
             <div id="modal-lessons-container" class="stack-sm"></div>
@@ -1142,7 +1138,7 @@ HTML_TEMPLATE = r"""
                 </div>
                 <div id="slot-list" class="mini-grid"></div>
                 <div id="custom-lesson" class="hidden stack-sm">
-                    <input id="custom-label" type="text" placeholder="Название, например: 4 пара · II смена" class="input input-sm">
+                    <input id="custom-label" type="text" placeholder="Название, например: 4 пара" class="input input-sm">
                     <input id="custom-time" type="text" placeholder="Время, например: 13.40-14.40" class="input input-sm">
                 </div>
                 <button type="button" id="new-subject-btn" class="subject-picker-btn" onclick="openSubjectPickerForNew()">
@@ -1212,32 +1208,28 @@ HTML_TEMPLATE = r"""
             { label: 'Своё время / смена', time: '', custom: true }
         ];
 
-        const MAX_SHIFT_PAIRS = 7;
-        let activeEditShift = 1;
+        const SHORT_DAY_SLOTS = [
+            { label: '1 пара', time: '08.30-09.30' },
+            { label: '2 пара', time: '09.40-10.40' },
+            { label: '3 пара', time: '10.50-11.50' },
+            { label: '4 пара', time: '12.00-13.00' },
+            { label: '1 пара', time: '13.40-14.40' },
+            { label: '2 пара', time: '14.50-15.50' },
+            { label: '3 пара', time: '16.00-17.00' },
+            { label: '4 пара', time: '17.10-18.10' }
+        ];
+        let isShortDayMode = false;
 
-        const SHIFT_1_SLOTS = [
-            { label: '1 пара · I смена', time: '08.30-09.30' },
-            { label: '2 пара · I смена', time: '09.40-10.40' },
-            { label: '3 пара · I смена', time: '10.50-11.50' },
-            { label: '4 пара · I смена', time: '12.00-13.00' },
-            { label: '5 пара · I смена', time: '13.10-14.10' },
-            { label: '6 пара · I смена', time: '14.20-15.20' },
-            { label: '7 пара · I смена', time: '15.30-16.30' }
-        ];
-        const SHIFT_2_SLOTS = [
-            { label: '1 пара · II смена', time: '13.40-14.40' },
-            { label: '2 пара · II смена', time: '14.50-15.50' },
-            { label: '3 пара · II смена', time: '16.00-17.00' },
-            { label: '4 пара · II смена', time: '17.10-18.10' },
-            { label: '5 пара · II смена', time: '18.20-19.20' },
-            { label: '6 пара · II смена', time: '19.30-20.30' },
-            { label: '7 пара · II смена', time: '20.40-21.40' }
-        ];
+        function stripShiftTag(label) {
+            return (label || '')
+                .replace(/\s*[·•-]\s*(?:I{1,3}|IV|V)\s*смена\b/gi, '')
+                .replace(/\b(?:I{1,3}|IV|V)\s*смена\s*[·•-]?\s*/gi, '')
+                .trim();
+        }
 
         function pairSlotsForDay(dayName) {
-            const base = dayName === 'Суббота' ? SATURDAY_PAIR_SLOTS : WEEKDAY_PAIR_SLOTS;
-            const sSlots = shiftSlots(activeEditShift);
-            return sSlots.slice(0, MAX_SHIFT_PAIRS).map((s, i) => base[i] ? { label: s.label, time: s.time } : s);
+            if (isShortDayMode) return SHORT_DAY_SLOTS;
+            return dayName === 'Суббота' ? SATURDAY_PAIR_SLOTS : WEEKDAY_PAIR_SLOTS;
         }
 
         const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
@@ -1282,13 +1274,13 @@ HTML_TEMPLATE = r"""
 
         function parseLesson(s) {
             const m = s.match(/^(.*?)\s*\(([^)]*)\)\s*:\s*(.*)$/);
-            if (m) return { label: m[1].trim(), time: normalizeTime(m[2]), subject: m[3].trim() };
+            if (m) return { label: stripShiftTag(m[1].trim()), time: normalizeTime(m[2]), subject: m[3].trim() };
             const idx = s.lastIndexOf(':');
-            if (idx !== -1) return { label: s.slice(0, idx).trim(), time: '', subject: s.slice(idx + 1).trim() };
+            if (idx !== -1) return { label: stripShiftTag(s.slice(0, idx).trim()), time: '', subject: s.slice(idx + 1).trim() };
             return { label: '', time: '', subject: s.trim() };
         }
         function formatLesson(l) {
-            const label = (l.label || 'Урок').trim();
+            const label = stripShiftTag(l.label || 'Урок') || 'Пара';
             const time = normalizeTime(l.time);
             return time ? `${label} (${time}): ${l.subject}` : `${label}: ${l.subject}`;
         }
@@ -1620,6 +1612,8 @@ HTML_TEMPLATE = r"""
                 editingMeta: false
             }));
 
+            isShortDayMode = currentEditingLessons.some(l => isShortTime(l.time));
+
             const weekLabel = activeWeekType === 'current' ? 'Эта неделя' : 'Следующая';
             document.getElementById('modal-title').innerText = `${dayName} · ${weekLabel}`;
 
@@ -1740,83 +1734,42 @@ HTML_TEMPLATE = r"""
             renderModalLessons();
         }
 
-        function shiftSlots(shiftNum) {
-            return shiftNum === 2 ? SHIFT_2_SLOTS : SHIFT_1_SLOTS;
+        function isShortTime(t) {
+            return /(08\.30-09\.30|09\.40-10\.40|10\.50-11\.50|12\.00-13\.00|13\.40-14\.40|14\.50-15\.50|16\.00-17\.00|17\.10-18\.10)/.test(normalizeTime(t));
         }
 
         function updateShiftTabsUI() {
-            const t1 = document.getElementById('shift-tab-1');
-            const t2 = document.getElementById('shift-tab-2');
-            const btn = document.getElementById('btn-apply-shift');
+            const btn = document.getElementById('btn-short-day');
             const badge = document.getElementById('shift-count-badge');
-            if (t1 && t2) {
-                t1.className = activeEditShift === 1 ? 'btn btn-xs' : 'btn btn-ghost btn-xs';
-                t2.className = activeEditShift === 2 ? 'btn btn-xs' : 'btn btn-ghost btn-xs';
-            }
             if (btn) {
-                btn.textContent = activeEditShift === 1 ? 'Заполнить I смену' : 'Заполнить II смену';
+                btn.className = isShortDayMode ? 'btn btn-sm' : 'btn btn-ghost btn-sm';
+                btn.textContent = isShortDayMode ? '✓ Сокращённый день' : 'Сокращённый день';
             }
-            const activeCount = currentEditingLessons.filter(l => {
-                if (l.canceled) return false;
-                const isS2 = /II\s*смена/i.test(l.label || '');
-                return activeEditShift === 2 ? isS2 : !isS2;
-            }).length;
+            const activeCount = currentEditingLessons.filter(l => !l.canceled).length;
             if (badge) {
-                badge.textContent = `${activeCount}/${MAX_SHIFT_PAIRS} пар`;
+                badge.textContent = `${activeCount} пар`;
             }
         }
 
-        function setActiveShiftTab(shiftNum) {
-            activeEditShift = shiftNum === 2 ? 2 : 1;
-            haptic('selection');
-            updateShiftTabsUI();
-            if (document.getElementById('add-panel').classList.contains('open')) {
-                addState = { kind: 'pair', slot: 0 };
-                renderAddPanel();
-            }
-        }
+        function toggleShortDay() {
+            isShortDayMode = !isShortDayMode;
+            const targetSlots = pairSlotsForDay(editingDay);
+            const activeLessons = currentEditingLessons.filter(l => !l.canceled);
 
-        function applyActiveShiftGrid() {
-            const slots = shiftSlots(activeEditShift);
-            const fallbackSubj = (appData && appData.subjects && appData.subjects[0]) || 'Матем';
-            const existingKeys = new Set(
-                currentEditingLessons
-                    .filter(l => !l.canceled)
-                    .map(l => `${(l.label || '').toLowerCase()}|${normalizeTime(l.time)}|${(l.subject || '').toLowerCase()}`)
-            );
-            const activeShiftItems = currentEditingLessons.filter(l => {
-                if (l.canceled) return false;
-                const isS2 = /II\s*смена/i.test(l.label || '');
-                return activeEditShift === 2 ? isS2 : !isS2;
-            });
-            const targetCount = Math.min(MAX_SHIFT_PAIRS, Math.max(3, activeShiftItems.length || 3));
-
-            slots.slice(0, targetCount).forEach((p, idx) => {
-                if (activeEditShift === 1 && currentEditingLessons[idx] && !currentEditingLessons[idx].canceled) {
-                    currentEditingLessons[idx].label = p.label;
-                    currentEditingLessons[idx].time = p.time;
-                } else {
-                    const key = `${p.label.toLowerCase()}|${normalizeTime(p.time)}|${fallbackSubj.toLowerCase()}`;
-                    if (!existingKeys.has(key)) {
-                        existingKeys.add(key);
-                        currentEditingLessons.push({
-                            label: p.label,
-                            time: p.time,
-                            subject: fallbackSubj,
-                            origLabel: p.label,
-                            origTime: p.time,
-                            origSubject: fallbackSubj,
-                            canceled: false,
-                            isNew: true,
-                            editingMeta: false
-                        });
-                    }
+            activeLessons.forEach((l, idx) => {
+                if (idx < targetSlots.length) {
+                    l.label = targetSlots[idx].label;
+                    l.time = targetSlots[idx].time;
                 }
             });
-            currentEditingLessons.sort((a, b) => startMin(a.time) - startMin(b.time));
+
             haptic('selection');
             renderModalLessons();
-            showToast(`Сетка ${activeEditShift === 2 ? 'II' : 'I'} смены применена`);
+            if (document.getElementById('add-panel').classList.contains('open')) {
+                addState = { kind: 'pair', slot: suggestNextSlotIndex(targetSlots) };
+                renderAddPanel();
+            }
+            showToast(isShortDayMode ? 'Включён сокращённый день (по 1 ч)' : 'Возвращено обычное расписание');
         }
 
         function toggleCancelLesson(index) {
@@ -1908,7 +1861,7 @@ HTML_TEMPLATE = r"""
 
                     const timeBox = l.editingMeta ? `
                         <div class="edit-time-box">
-                            <input type="text" class="input input-sm" value="${esc(l.label)}" placeholder="Метка (напр. 1 пара · II смена)" onchange="updateInlineMeta(${i}, 'label', this.value)">
+                            <input type="text" class="input input-sm" value="${esc(l.label)}" placeholder="Метка (напр. 1 пара)" onchange="updateInlineMeta(${i}, 'label', this.value)">
                             <input type="text" class="input input-sm" value="${esc(l.time)}" placeholder="Время (08.30-09.30)" onchange="updateInlineMeta(${i}, 'time', this.value)">
                         </div>` : '';
 
@@ -1923,7 +1876,7 @@ HTML_TEMPLATE = r"""
                         ${timeBox}
                         <div class="edit-actions">
                             <button type="button" class="btn btn-ghost btn-xs" onclick="openSubjectPicker(${i})">Заменить</button>
-                            <button type="button" class="btn btn-ghost btn-xs" onclick="toggleInlineTimeEdit(${i})">Время / смена</button>
+                            <button type="button" class="btn btn-ghost btn-xs" onclick="toggleInlineTimeEdit(${i})">Время</button>
                             <button type="button" class="btn ${cancelBtnClass} btn-xs" onclick="toggleCancelLesson(${i})">${cancelLabel}</button>
                             ${revertBtn}
                         </div>
@@ -2873,6 +2826,8 @@ def _normalize_lesson_line(lesson_str: str):
         return None
     if ":" in lesson_str:
         prefix, subj_raw = lesson_str.rsplit(":", 1)
+        prefix = re.sub(r"\s*[·•-]\s*(?:I{1,3}|IV|V)\s*смена\b", "", prefix, flags=re.IGNORECASE)
+        prefix = re.sub(r"\b(?:I{1,3}|IV|V)\s*смена\s*[·•-]?\s*", "", prefix, flags=re.IGNORECASE)
         prefix = re.sub(r"(\d{1,2}):(\d{2})", r"\1.\2", prefix.strip())
         norm_subj = normalize_subject(subj_raw)
         if not norm_subj or not LESSON_PREFIX_RE.match(prefix):
@@ -3253,17 +3208,19 @@ def _format_lessons_for_message(lessons):
         clean_prefix = re.sub(r"\b(?:I{1,3}|IV|V)\s*смена\s*[·•-]?\s*", "", clean_prefix, flags=re.IGNORECASE).strip()
         parsed_items.append((shift_key, clean_prefix or prefix, subj))
 
-    # Если смен меньше двух — ничего не меняем
+    # Если смен меньше двух — убираем только метки смен
     if len(shift_markers) < 2:
-        return "\n".join(f"• {html.escape(l)}" for l in lessons)
+        cleaned = []
+        for _, prefix, subj in parsed_items:
+            cleaned.append(f"• {html.escape(f'{prefix}: {subj}' if subj else prefix)}")
+        return "\n".join(cleaned)
 
     lines = []
     prev_shift = None
     seq_num = 0
     for shift_key, prefix, subj in parsed_items:
         if prev_shift is not None and shift_key != prev_shift:
-            shift_title = _SHIFT_LABELS.get(shift_key or "", f"{shift_key} смена" if shift_key else "Вторая смена")
-            lines.append(f"── {html.escape(shift_title)} ──")
+            lines.append("-------- || --------")
         prev_shift = shift_key
 
         seq_num += 1
@@ -3279,7 +3236,6 @@ def _format_lessons_for_message(lessons):
         lines.append(f"• {html.escape(formatted)}")
 
     return "\n".join(lines)
-
 
 def format_day(day_date, title):
     day_name = DAYS_ORDER[day_date.weekday()]
